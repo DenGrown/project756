@@ -57,6 +57,7 @@ export class BrowserSessionAdapter implements SourceAdapter {
       gapMs: config.betby.httpGapMs,
       budgetMs: config.betby.httpBudgetMs,
       maxChunks: config.betby.httpMaxChunks,
+      deltaHops: config.betby.httpDeltaHops,
     });
     const quotes = captureToQuotes(result.capture, {
       sourceId: this.id,

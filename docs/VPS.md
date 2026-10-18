@@ -36,7 +36,8 @@ No `.env` file is required; the defaults are safe. Copy `.env.example` to
 | `GATE_COOLDOWN_MS` | `600000` | Pause a venue after an unresolved security check instead of retrying every cycle. |
 | `LIVE_REFRESH_MS` | `12000` | Re-read interval of the keep-tab-open live worker (min 5000). |
 | `LIVE_SNAPSHOT_MAX_AGE_MS` | `60000` | A live snapshot older than this is not treated as a current price. |
-| `LIVE_SUPERVISOR_ENABLED` | `false` | Live is opt-in: each venue costs one more persistent Chromium. Set `true` (with at least two live venues) to run live workers. |
+| `LIVE_SUPERVISOR_ENABLED` | `false` | Live is opt-in (extra traffic). With the HTTP transport it no longer costs a Chromium per venue. |
+| `LIVE_TRANSPORT` | `http` | `http` polls `/api/v4/live/...` every `LIVE_REFRESH_MS` with no browser; `browser` keeps the keep-tab-open session. |
 | `SCRAPE_LIVE_<VENUE>` | per venue | Enable/disable live for one venue (Duel is `false` by default). A venue's prematch page also ships in-play prices, but those are dropped from the prematch snapshot — live comes only from live workers. |
 | `MIXED_MAX_PLAUSIBLE_ROI_PERCENT` | `5` | Above this ROI a mixed bookmaker/contract basket is reported with a warning. |
 | `STRICT_MIXED_CEILING` | `false` | `true` hides such baskets until the fixture is confirmed by hand. |

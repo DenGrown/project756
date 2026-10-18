@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fetchBetbyBookHttp, type BetbyEndpoint } from './betby-http.js';
+import { fetchBetbyBookHttp, fetchBetbyLiveHttp, type BetbyEndpoint } from './betby-http.js';
 
 const endpoint: BetbyEndpoint = {
   venue: 'riobet',
@@ -149,5 +149,54 @@ describe('browser-free BetBy reader', () => {
     const result = await fetchBetbyBookHttp(endpoint, { fetchImpl, sleep: noSleep });
     expect(result.notes.join(' ')).toContain('version list was empty');
     expect(result.capture.descriptions).not.toBeNull();
+  });
+
+  it('follows the delta chain each chunk advertises', async () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      calls.push(url);
+      if (url.endsWith('/en/0')) {
+        return new Response(JSON.stringify({ top_events_versions: [11], rest_events_versions: [] }), { status: 200 });
+      }
+      if (url.endsWith('/en/11')) {
+        return new Response(JSON.stringify({ version: 22, events: {} }), { status: 200 });
+      }
+      if (url.endsWith('/en/22')) {
+        return new Response(JSON.stringify({ version: 33, events: {} }), { status: 200 });
+      }
+      if (url.endsWith('/en/33')) {
+        return new Response(JSON.stringify({ version: 33, events: {} }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const result = await fetchBetbyBookHttp(endpoint, { fetchImpl, sleep: noSleep, deltaHops: 3 });
+    expect(calls).toContain('https://book.example/api/v4/prematch/brand/1234567890/en/22');
+    expect(calls).toContain('https://book.example/api/v4/prematch/brand/1234567890/en/33');
+    expect(result.capture.prematchChunks).toHaveLength(3); // 11 + two deltas (33 repeats, loop stops)
+    expect(result.notes.join(' ')).toContain('2 delta hop(s)');
+  });
+
+  it('reads the in-play stream from the /live/ path and keeps it separate', async () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      calls.push(url);
+      return new Response(JSON.stringify({ top_events_versions: [5], rest_events_versions: [], events: {} }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const result = await fetchBetbyLiveHttp(endpoint, {
+      fetchImpl,
+      sleep: noSleep,
+      deltaHops: 0,
+      descriptions: { 100: { id: '100' } },
+    });
+
+    expect(calls.every((url) => url.includes('/api/v4/live/'))).toBe(true);
+    expect(result.capture.liveChunks).toHaveLength(1);
+    expect(result.capture.prematchChunks).toEqual([]);
+    // The caller-supplied descriptions are reused instead of downloaded again.
+    expect(result.capture.descriptions).toEqual({ 100: { id: '100' } });
   });
 });

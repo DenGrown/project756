@@ -160,6 +160,13 @@ export const config = {
     httpBudgetMs: num('BETBY_HTTP_BUDGET_MS', 60_000),
     /** Cap on followed chunks, so a runaway version list cannot hammer a brand. */
     httpMaxChunks: num('BETBY_HTTP_MAX_CHUNKS', 40),
+    /**
+     * Delta hops followed after the snapshot. Each chunk advertises the next
+     * cursor in its `version` field; the page follows that chain. Three hops
+     * closed the gap from 38-59 missing quotes to 10 (0.18%) in the acceptance
+     * run, so the default is deliberately small.
+     */
+    httpDeltaHops: num('BETBY_HTTP_DELTA_HOPS', 3),
     /** Below this the HTTP read is treated as broken and the browser takes over. */
     httpMinQuotes: num('BETBY_HTTP_MIN_QUOTES', 200),
   },

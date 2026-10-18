@@ -23,8 +23,13 @@ set "KALSHI_PROXY_URL=http://194.67.120.148:10808"
 REM hub = one API process that also supervises the per-venue workers.
 set "COLLECTOR_MODE=hub"
 
-REM Live is off: one extra Chromium per venue is not worth the memory.
-set "LIVE_SUPERVISOR_ENABLED=false"
+REM Live is cheap now: the in-play book is polled over the same HTTP endpoints as
+REM prematch, so there is no extra Chromium. It stays esports-only by product rule.
+REM Set false to switch the live contour off again.
+set "LIVE_SUPERVISOR_ENABLED=true"
+REM http (default) polls /api/v4/live/... every LIVE_REFRESH_MS; browser is the
+REM old keep-tab-open fallback and needs one Chromium per venue.
+set "LIVE_TRANSPORT=http"
 
 REM Mandatory traded-volume floor for prediction markets (USD).
 REM 200 keeps most of the Polymarket line; 500 is the stricter setting.

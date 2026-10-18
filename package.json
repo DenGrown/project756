@@ -1,0 +1,21 @@
+{
+  "name": "project756",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Project756 - bookmaker odds monitoring and arbitrage screener",
+  "workspaces": [
+    "packages/backend",
+    "packages/frontend"
+  ],
+  "scripts": {
+    "dev:backend": "npm run dev --workspace backend",
+    "dev:frontend": "npm run dev --workspace frontend",
+    "build": "npm run build --workspace backend && npm run build --workspace frontend",
+    "test": "npm run test --workspace backend",
+    "typecheck": "npm run typecheck --workspace backend && npm run typecheck:tests --workspace backend",
+    "migrate": "npm run migrate --workspace backend"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

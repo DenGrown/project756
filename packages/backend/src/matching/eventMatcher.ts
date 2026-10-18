@@ -1,0 +1,431 @@
+import type { CanonicalEvent, OddsQuote } from '../domain/types.js';
+import {
+  canonicalName,
+  nameMatchScore,
+  normalizeName,
+  splitParticipants,
+} from '../normalization/normalize.js';
+import { config } from '../config.js';
+
+/**
+ * Cross-venue fixture merging thresholds.
+ *
+ * MERGE_MIN_SIMILARITY accepts an exact participant and a single distinctive
+ * token ("Salzburg" vs "Red Bull Salzburg" scores 0.7) but rejects two
+ * different clubs that merely share a city token ("Manchester United" vs
+ * "Manchester City" scores 0).
+ *
+ * MERGE_MAX_TIME_DIFF_MS refuses to merge starts more than 30 minutes apart,
+ * so a second match between the same teams does not create false arbitrage.
+ */
+const MERGE_MIN_SIMILARITY = 0.7;
+const MERGE_MAX_TIME_DIFF_MS = 30 * 60_000;
+
+/**
+ * Cross-venue event matching.
+ *
+ * We deliberately do NOT rely on title similarity alone. An event is identified
+ * by the pair of canonical participant names plus the start time window; the
+ * sport must also agree. Similarity is only a tie-breaker, and every match
+ * carries a confidence and a reason so a human can review the doubtful ones.
+ */
+
+export interface MatchResult {
+  events: CanonicalEvent[];
+  /** Quote id -> canonical event id. */
+  assignment: Map<string, string>;
+  needsReview: number;
+}
+
+export type MatchReviewDecision = 'confirmed' | 'rejected';
+
+/**
+ * Load persistent human review decisions.
+ *
+ * Reviews are keyed by canonical event id. The database module is imported
+ * lazily so pure matching unit tests never touch SQLite. Missing tables (for
+ * example a partially initialized runtime database) degrade to "no overrides"
+ * instead of failing the cycle.
+ */
+export async function loadMatchReviews(): Promise<Map<string, MatchReviewDecision>> {
+  const reviews = new Map<string, MatchReviewDecision>();
+  try {
+    const { getDb } = await import('../db/index.js');
+    const rows = getDb()
+      .prepare(
+        'SELECT canonical_event_id, decision FROM event_match_reviews ORDER BY created_at ASC, id ASC',
+      )
+      .all() as Array<{ canonical_event_id: string; decision: string }>;
+    for (const row of rows) {
+      if (row.decision === 'confirmed' || row.decision === 'rejected') {
+        reviews.set(row.canonical_event_id, row.decision);
+      }
+    }
+  } catch {
+    // The table does not exist yet (or the DB is not initialized).
+  }
+  return reviews;
+}
+
+/** Stable, deterministic id from a key string. */
+export function stableId(prefix: string, key: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < key.length; i++) {
+    const ch = key.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  const a = (h2 >>> 0).toString(16).padStart(8, '0');
+  const b = (h1 >>> 0).toString(16).padStart(8, '0');
+  return `${prefix}-${a}${b}`;
+}
+
+interface Candidate {
+  key: string;
+  sport: string;
+  participants: string[];
+  startTime: string | null;
+  league: string | null;
+  titles: Set<string>;
+  refs: Map<string, { sourceId: string; externalEventId: string }>;
+  quotes: OddsQuote[];
+}
+
+/** Extract a start time from quote metadata if the venue supplied one. */
+function startTimeOf(quote: OddsQuote): string | null {
+  const raw = quote.raw.metadata?.startTime;
+  if (typeof raw === 'string') {
+    const t = Date.parse(raw);
+    if (Number.isFinite(t)) return new Date(t).toISOString();
+  }
+  return null;
+}
+
+function sportOf(quote: OddsQuote): string {
+  const raw = quote.raw.metadata?.sport;
+  return typeof raw === 'string' && raw ? raw.toLowerCase() : 'unknown';
+}
+
+/**
+ * Similarity in [0,1] between two participant name sets, irrespective of
+ * order. Used only for display/diagnostics; the merge pass is stricter because
+ * a swapped pair's home/away betting roles must not be treated as identical.
+ */
+export function participantSimilarity(a: string[], b: string[]): number {
+  if (!a.length || !b.length) return 0;
+  const bs = new Set(b.map(normalizeName));
+  let matched = 0;
+  for (const name of a) {
+    if (bs.has(normalizeName(name))) matched += 1;
+  }
+  return matched / Math.max(a.length, b.length);
+}
+
+/**
+ * Build canonical events and assign every quote to one.
+ *
+ * `reviews` carries persistent human decisions (confirmed/rejected) keyed by
+ * canonical event id. When omitted, matching is purely automatic.
+ */
+export function matchEvents(
+  quotes: OddsQuote[],
+  reviews?: Map<string, MatchReviewDecision>,
+): MatchResult {
+  const candidates = new Map<string, Candidate>();
+
+  for (const quote of quotes) {
+    const sport = sportOf(quote);
+    const title = quote.raw.rawEventTitle;
+
+    // Prefer explicit participants from the venue; fall back to the title.
+    const parts = splitParticipants(title);
+    const participants =
+      parts.length === 2 ? parts.map(canonicalName) : [canonicalName(title)];
+
+    const startTime = startTimeOf(quote);
+    const leagueRaw = quote.raw.metadata?.league;
+    const league = typeof leagueRaw === 'string' ? leagueRaw : null;
+
+    // A half-hour bucket avoids collapsing consecutive games from one team;
+    // adjacent buckets can still be joined in the explicit merge pass below.
+    const bucket = startTime ? Math.floor(Date.parse(startTime) / MERGE_MAX_TIME_DIFF_MS) : 'na';
+    const key = `${sport}|${participants.join('~')}|${bucket}`;
+
+    let candidate = candidates.get(key);
+    if (!candidate) {
+      candidate = {
+        key,
+        sport,
+        participants,
+        startTime,
+        league,
+        titles: new Set<string>(),
+        refs: new Map(),
+        quotes: [],
+      };
+      candidates.set(key, candidate);
+    }
+
+    if (!candidate.startTime && startTime) candidate.startTime = startTime;
+    if (!candidate.league && league) candidate.league = league;
+    candidate.titles.add(title);
+    candidate.refs.set(quote.sourceId, {
+      sourceId: quote.sourceId,
+      externalEventId: quote.raw.externalEventId,
+    });
+    candidate.quotes.push(quote);
+  }
+
+  const assignment = new Map<string, string>();
+  const events: CanonicalEvent[] = [];
+  let needsReview = 0;
+  const nowIso = new Date().toISOString();
+
+  /*
+   * Merge pass.
+   *
+   * Bucketing by the exact participant key is too strict for cross-venue work:
+   * the same fixture is written "Lyon vs Crystal Palace" on one venue and
+   * "Olympique Lyonnais vs. Crystal Palace FC" on another. We union candidates
+   * whose participant pairs clearly describe the same fixture (same sport, a
+   * close start time and a high name similarity), then treat each cluster as
+   * one canonical event.
+   */
+  const list = [...candidates.values()];
+  const parent = list.map((_, i) => i);
+  const find = (x: number): number => {
+    let root = x;
+    while (parent[root] !== root) root = parent[root]!;
+    while (parent[x] !== root) {
+      const next = parent[x]!;
+      parent[x] = root;
+      x = next;
+    }
+    return root;
+  };
+  const union = (a: number, b: number): void => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[rb] = ra;
+  };
+
+  /*
+   * Candidates can only merge within the same sport, so group indices by sport
+   * first. This keeps the pairwise pass O(sum of n_s^2) instead of O(N^2) when
+   * the pipeline carries many football fixtures plus a smaller set of
+   * basketball/tennis/esports books.
+   */
+  const bySport = new Map<string, number[]>();
+  list.forEach((candidate, index) => {
+    const bucket = bySport.get(candidate.sport) ?? [];
+    bucket.push(index);
+    bySport.set(candidate.sport, bucket);
+  });
+
+  for (const indices of bySport.values()) {
+    /*
+     * Two-pointer window over start time. A pair more than
+     * MERGE_MAX_TIME_SHIFT_MS apart can never merge, so there is no reason to
+     * run name similarity on it. Without this, a few thousand fixtures produce
+     * millions of pointless comparisons and block the whole process.
+     */
+    const timed = indices
+      .filter((index) => list[index]!.startTime)
+      .sort((a, b) => Date.parse(list[a]!.startTime!) - Date.parse(list[b]!.startTime!));
+    const untimed = indices.filter((index) => !list[index]!.startTime);
+
+    for (let a = 0; a < timed.length; a += 1) {
+      const i = timed[a]!;
+      const startI = Date.parse(list[i]!.startTime!);
+      for (let b = a + 1; b < timed.length; b += 1) {
+        const j = timed[b]!;
+        const startJ = Date.parse(list[j]!.startTime!);
+        if (startJ - startI > MERGE_MAX_TIME_DIFF_MS) break;
+        if (eventPairSimilarity(list[i]!, list[j]!) >= MERGE_MIN_SIMILARITY) {
+          union(i, j);
+        }
+      }
+    }
+
+    // Candidates without a start time can only match each other (the matcher
+    // refuses to merge a timed with an untimed fixture), so keep that tiny
+    // quadratic pass separate.
+    for (let a = 0; a < untimed.length; a += 1) {
+      for (let b = a + 1; b < untimed.length; b += 1) {
+        const i = untimed[a]!;
+        const j = untimed[b]!;
+        if (eventPairSimilarity(list[i]!, list[j]!) >= MERGE_MIN_SIMILARITY) {
+          union(i, j);
+        }
+      }
+    }
+  }
+  const clusters = new Map<number, Candidate[]>();
+  list.forEach((candidate, index) => {
+    const root = find(index);
+    const bucket = clusters.get(root) ?? [];
+    bucket.push(candidate);
+    clusters.set(root, bucket);
+  });
+
+  for (const members of clusters.values()) {
+    const merged = mergeCandidates(members);
+    const id = stableId('evt', merged.key);
+    const sourceCount = merged.refs.size;
+
+    // A cluster is "fuzzy" when any two of its members matched on less than an
+    // exact name (e.g. "Salzburg" vs "Red Bull Salzburg"). Such a match is
+    // plausible but never auto-accepted.
+    let isFuzzy = false;
+    if (members.length > 1) {
+      for (let a = 0; a < members.length && !isFuzzy; a += 1) {
+        for (let b = a + 1; b < members.length; b += 1) {
+          if (eventPairSimilarity(members[a]!, members[b]!) < 0.85) {
+            isFuzzy = true;
+            break;
+          }
+        }
+      }
+    }
+
+    // Confidence model:
+    //   - two resolvable participants: strong
+    //   - one or both unresolved: weak, must be reviewed
+    //   - multi-source corroboration: bonus
+    let confidence: number;
+    let reason: string;
+
+    if (merged.participants.length === 2) {
+      confidence = 0.82;
+      reason = `Participants resolved to "${merged.participants.join('" vs "')}"`;
+    } else {
+      confidence = 0.5;
+      reason = 'Could not split the title into two participants; matched on the full title';
+    }
+
+    if (sourceCount >= 2) {
+      confidence += Math.min(0.15, 0.05 * (sourceCount - 1));
+      reason += `; corroborated by ${sourceCount} sources`;
+    }
+    if (members.length > 1) {
+      reason += `; merged ${members.length} participant spellings`;
+    }
+    if (isFuzzy) {
+      // A single-token match ("Salzburg" vs "Red Bull Salzburg") is plausible
+      // but not certain, so it can never auto-accept.
+      confidence = Math.min(confidence, 0.84);
+      reason += '; fuzzy participant match, needs review';
+    }
+    if (merged.startTime) {
+      reason += `; start ${merged.startTime}`;
+    }
+    confidence = Math.min(1, Number(confidence.toFixed(2)));
+
+    let reviewStatus: CanonicalEvent['reviewStatus'];
+    const review = reviews?.get(id);
+    if (review === 'confirmed') {
+      // A human confirmed the pairing: trust it fully, regardless of how the
+      // automatic confidence model scored the name similarity.
+      confidence = 1;
+      reviewStatus = 'confirmed';
+      reason += '; human review confirmed';
+    } else if (review === 'rejected') {
+      reviewStatus = 'rejected';
+      reason += '; human review rejected';
+    } else if (confidence >= config.matching.autoAcceptConfidence) {
+      reviewStatus = 'auto';
+    } else {
+      reviewStatus = 'needs_review';
+      needsReview += 1;
+    }
+
+    const event: CanonicalEvent = {
+      id,
+      sport: merged.sport,
+      participants: merged.participants,
+      titles: [...merged.titles],
+      startTime: merged.startTime,
+      league: merged.league,
+      externalRefs: [...merged.refs.values()].map((r) => ({
+        sourceId: r.sourceId as CanonicalEvent['externalRefs'][number]['sourceId'],
+        externalEventId: r.externalEventId,
+      })),
+      confidence,
+      matchReason: reason,
+      reviewStatus,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    events.push(event);
+    for (const quote of merged.quotes) assignment.set(quote.id, id);
+  }
+
+  return { events, assignment, needsReview };
+}
+
+/**
+ * How confidently two candidate events describe the same fixture, in [0,1].
+ * Requires the same sport, two resolvable participants, a close start time and
+ * a strong name similarity. Zero means "do not merge".
+ */
+function eventPairSimilarity(a: Candidate, b: Candidate): number {
+  if (a.sport !== b.sport) return 0;
+  if (a.participants.length !== 2 || b.participants.length !== 2) return 0;
+
+  const direct = Math.min(
+    nameMatchScore(a.participants[0]!, b.participants[0]!),
+    nameMatchScore(a.participants[1]!, b.participants[1]!),
+  );
+  // Never merge reversed home/away roles until the engine can remap every
+  // quote's outcome role relative to the canonical event.
+  if (direct < MERGE_MIN_SIMILARITY) return 0;
+
+  if (a.startTime && b.startTime) {
+    const diff = Math.abs(Date.parse(a.startTime) - Date.parse(b.startTime));
+    if (!Number.isFinite(diff) || diff > MERGE_MAX_TIME_DIFF_MS) return 0;
+    return direct;
+  }
+
+  // Without a start time on both sides only an exact match is safe, and
+  // those already share a bucket; never fuse a fuzzy pair on no evidence.
+  return 0;
+}
+
+/** Fuse a cluster of candidates into one, preferring the most specific names. */
+function mergeCandidates(members: Candidate[]): Candidate {
+  if (members.length === 1) return members[0]!;
+
+  let best = members[0]!;
+  let bestLength = best.participants.join(' ').length;
+  for (const member of members) {
+    const length = member.participants.join(' ').length;
+    if (length > bestLength) {
+      best = member;
+      bestLength = length;
+    }
+  }
+
+  const titles = new Set<string>();
+  const refs = new Map<string, { sourceId: string; externalEventId: string }>();
+  const quotes: OddsQuote[] = [];
+  for (const member of members) {
+    for (const title of member.titles) titles.add(title);
+    for (const [key, value] of member.refs) if (!refs.has(key)) refs.set(key, value);
+    quotes.push(...member.quotes);
+  }
+
+  return {
+    // Deterministic and unique per cluster; a single-member cluster keeps its
+    // original key, so existing event ids are unchanged.
+    key: members.map((m) => m.key).sort().join('#'),
+    sport: best.sport,
+    participants: best.participants,
+    startTime: members.find((m) => m.startTime)?.startTime ?? null,
+    league: members.find((m) => m.league)?.league ?? null,
+    titles,
+    refs,
+    quotes,
+  };
+}

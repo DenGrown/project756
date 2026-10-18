@@ -1,0 +1,125 @@
+@echo off
+chcp 65001 >nul
+title Project756 - start
+setlocal EnableExtensions
+cd /d "%~dp0"
+
+REM ==================================================================
+REM  STARTUP SETTINGS - edit this block only; no need to touch the code.
+REM  Russian explanation of every switch: docs\RUN.md
+REM ==================================================================
+
+REM Venues to collect. Remove the ones you do not want.
+set "ENABLED_SOURCES=polymarket,kalshi,duel,bcgame,roobet,riobet,gamdom"
+
+REM Kalshi is reachable only from a non-RU exit; this is the working proxy.
+set "KALSHI_PROXY_URL=http://45.65.224.74:999"
+
+REM hub = one API process that also supervises the per-venue workers.
+set "COLLECTOR_MODE=hub"
+
+REM Live is off: one extra Chromium per venue is not worth the memory.
+set "LIVE_SUPERVISOR_ENABLED=false"
+
+REM Mandatory traded-volume floor for prediction markets (USD).
+REM 200 keeps most of the Polymarket line; 500 is the stricter setting.
+set "MIN_PREDICTION_MARKET_VOLUME_USD=200"
+
+REM Diagnostics. true  = the ROI slider in the UI can go below zero so near
+REM                        misses are visible (marked as diagnostic rows).
+REM                 false = only genuine arbitrage is listed.
+set "ARB_INCLUDE_NON_ARB=true"
+
+REM Venue browser: headed lets you solve a security check by hand once.
+set "SCRAPE_HEADED=true"
+set "SCRAPE_SETTLE_MS=7000"
+set "SCRAPE_HUMAN_WAIT_MS=120000"
+set "SCRAPE_VENUE_BUDGET_MS=75000"
+set "KALSHI_CYCLE_BUDGET_MS=180000"
+
+REM ==================================================================
+
+REM Local, untracked overrides and secrets (Telegram bot, personal switches).
+REM Kept out of the repository on purpose; start.cmd works without the file.
+if exist "%~dp0.env.local.cmd" (
+  call "%~dp0.env.local.cmd"
+  echo Loaded local settings from .env.local.cmd
+)
+
+echo.
+echo ============ Project756 ============
+echo  Mode:      %COLLECTOR_MODE%
+echo  Venues:    %ENABLED_SOURCES%
+echo  Live:      %LIVE_SUPERVISOR_ENABLED%
+echo  Volume floor: $%MIN_PREDICTION_MARKET_VOLUME_USD%
+echo  Telegram:  %TELEGRAM_CHAT_ID%
+echo ====================================
+echo.
+
+where npm.cmd >nul 2>nul
+if not errorlevel 1 goto npmok
+if exist "%ProgramFiles%\nodejs\npm.cmd" set "PATH=%ProgramFiles%\nodejs;%PATH%" & goto npmok
+echo [!] npm not found. Install Node.js 22.5 or newer, then run this again.
+pause
+exit /b 1
+:npmok
+
+call :portbusy 4000
+if not errorlevel 1 (
+  echo [!] Port 4000 is busy - the backend looks already running. Run stop.cmd first.
+  pause
+  exit /b 1
+)
+call :portbusy 5173
+if not errorlevel 1 (
+  echo [!] Port 5173 is busy - the frontend looks already running. Run stop.cmd first.
+  pause
+  exit /b 1
+)
+
+if not exist "%~dp0logs" mkdir "%~dp0logs"
+type nul > "%~dp0logs\backend.log"
+type nul > "%~dp0logs\frontend.log"
+
+echo Starting backend (API on 127.0.0.1:4000)...
+start "Project756 backend" /min cmd /c "%~dp0tools\backend.cmd"
+
+echo Waiting for the API (the first start compiles TypeScript, so up to ~2 min)...
+set /a WAITED=0
+set /a STEPS=0
+:waitapi
+ping -n 4 127.0.0.1 >nul
+set /a WAITED+=3
+curl -s -o nul http://127.0.0.1:4000/api/health >nul 2>nul
+if not errorlevel 1 goto apiready
+set /a STEPS+=1
+if %STEPS% EQU 5 echo   waiting... %WAITED% s   see logs\backend.log
+if %STEPS% EQU 5 set /a STEPS=0
+if %WAITED% LSS 150 goto waitapi
+echo [!] The API did not answer within 150 s. Check logs\backend.log
+goto startfront
+
+:apiready
+echo API is up after %WAITED% s.
+
+:startfront
+echo Starting frontend (http://127.0.0.1:5173)...
+start "Project756 frontend" /min cmd /c "%~dp0tools\frontend.cmd"
+
+echo.
+echo Ready.  Open:  http://127.0.0.1:5173
+echo.
+echo  Logs:   logs\backend.log   logs\frontend.log
+echo  Stop:   stop.cmd
+echo  Status: status.cmd
+echo  Manual: docs\RUN.md  (Russian)
+echo.
+echo Reminder: Cloudflare WARP must be Connected for the bookmaker venues,
+echo otherwise their pages will not open.
+echo.
+pause
+exit /b 0
+
+:portbusy
+netstat -ano | findstr /c:":%1 " | findstr /i "LISTENING" >nul 2>nul
+exit /b %ERRORLEVEL%

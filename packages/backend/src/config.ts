@@ -117,6 +117,13 @@ export const config = {
      */
     minPredictionMarketVolumeUsd: num('MIN_PREDICTION_MARKET_VOLUME_USD', 200),
     /**
+     * Mandatory: drop any comparison in which a leg's own wording describes a
+     * series, aggregate or season market ("best of 7 games", "series winner",
+     * "total games played"). Such a price is not the price of one match, and
+     * pairing it with a single game produced fake double-digit arbs.
+     */
+    requireSingleMatchScope: bool('REQUIRE_SINGLE_MATCH_SCOPE', true),
+    /**
      * Mandatory: drop any basket whose prediction-market leg has no published
      * volume or trades below the floor above. Turn off only for diagnostics.
      */

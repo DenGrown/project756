@@ -4,6 +4,7 @@ import { fetchJson, fetchWithProxy, HttpError } from './http.js';
 import { nameMatchScore } from '../normalization/normalize.js';
 import { config } from '../config.js';
 import { isVirtualSport } from '../normalization/sports.js';
+import { isAggregateScopeText } from '../normalization/marketScope.js';
 
 /**
  * Polymarket - prediction market / CLOB.
@@ -477,6 +478,17 @@ export class PolymarketAdapter implements SourceAdapter {
           if (market.sportsMarketType !== 'moneyline') continue;
           if (!market.acceptingOrders || market.closed || market.active === false) continue;
           if (marketVolumeUsd(market) < config.engine.minPredictionMarketVolumeUsd) continue;
+          /*
+           * A series/futures market ("best of 7 games", "series winner",
+           * "total games played") is not the price of one fixture. Those
+           * markets sometimes carry a moneyline shape, so they are rejected on
+           * their own wording here, before they can be paired with a single
+           * game from another venue.
+           */
+          if (isAggregateScopeText(
+            `${market.question ?? ''} ${market.groupItemTitle ?? ''} ${event.title ?? ''}`,
+            broad ?? '',
+          )) continue;
           const tokens = parseJsonArray(market.clobTokenIds);
           const outcomes = parseJsonArray(market.outcomes);
           if (tokens.length === 2 && outcomes.length === 2 &&

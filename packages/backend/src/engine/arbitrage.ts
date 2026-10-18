@@ -15,6 +15,7 @@ import {
 } from './math.js';
 import { evaluateFreshness, legTimeSkewSeconds } from './freshness.js';
 import { classifyMarket, canonicalName } from '../normalization/normalize.js';
+import { marketScopeProblem } from '../normalization/marketScope.js';
 import { config } from '../config.js';
 import { stableId } from '../matching/eventMatcher.js';
 
@@ -532,6 +533,9 @@ function analyseMixedGroup(
   );
   if (!legs) return null;
 
+  const scopeProblem = marketScopeProblem(legs);
+  if (scopeProblem && !config.engine.includeNonArbitrage) return null;
+
   const volumeProblem = predictionVolumeProblem(legs);
   if (volumeProblem && !config.engine.includeNonArbitrage) return null;
 
@@ -660,6 +664,7 @@ function analyseMixedGroup(
         ? [`Kickoff times differ by ${(timeSpreadMs / 3_600_000).toFixed(1)}h: verify this is the same fixture, or confirm the pair in the matching queue.`]
         : []),
       ...(volumeProblem ? [`Rejected: ${volumeProblem}`] : []),
+      ...(scopeProblem ? [`Rejected: ${scopeProblem}`] : []),
       ...(aboveCeiling
         ? [`ROI ${roi.toFixed(2)}% is above the ${plausibleCeiling}% plausibility ceiling: on a liquid market this usually means two different markets or a stale book. Verify the fixture, the market rules and the size before acting, or confirm the pair in the matching queue.`]
         : []),
@@ -713,12 +718,16 @@ function analyseDecimalGroup(
   );
   if (!legs) return null;
 
+  const scopeProblem = marketScopeProblem(legs);
+  if (scopeProblem && !config.engine.includeNonArbitrage) return null;
+
   const odds = legs.map((l) => l.decimalOdds ?? 0);
   const theoretical = analyzeDecimalOdds(odds, config.engine.defaultBudget);
   if (!theoretical.isArbitrage && !config.engine.includeNonArbitrage) return null;
 
   const budget = config.engine.defaultBudget;
   const notes: string[] = [];
+  if (scopeProblem) notes.push(`Rejected: ${scopeProblem}`);
 
   // Liquidity: the stake we want to place must actually be tradeable.
   const liquidityOk = legs.every((leg, i) => {
@@ -871,6 +880,8 @@ function analyseContractGroup(
 
   const volumeProblem = predictionVolumeProblem([yesQuote, noQuote]);
   if (volumeProblem && !config.engine.includeNonArbitrage) return null;
+  const scopeProblem = marketScopeProblem([yesQuote, noQuote]);
+  if (scopeProblem && !config.engine.includeNonArbitrage) return null;
 
   if (!analysis.isArbitrage && !config.engine.includeNonArbitrage) return null;
 
@@ -884,6 +895,7 @@ function analyseContractGroup(
     'Contract prices are not decimal odds; this figure comes from the cash flows, not from a 1/K sum.',
   );
   if (volumeProblem) notes.push(`Rejected: ${volumeProblem}`);
+  if (scopeProblem) notes.push(`Rejected: ${scopeProblem}`);
 
   const feesEnabled = yesQuote.raw.metadata?.feesEnabled === true;
   if (feesEnabled) {
@@ -1053,6 +1065,8 @@ function analyseBasketGroup(
   const costs = legs.map((l) => l.contractPrice ?? 0);
   const volumeProblem = predictionVolumeProblem(legs);
   if (volumeProblem && !config.engine.includeNonArbitrage) return null;
+  const scopeProblem = marketScopeProblem(legs);
+  if (scopeProblem && !config.engine.includeNonArbitrage) return null;
   const analysis = analyzeContractBasket({ costs, payout });
   if (!analysis.isArbitrage && !config.engine.includeNonArbitrage) return null;
 
@@ -1114,6 +1128,7 @@ function analyseBasketGroup(
     );
   }
   if (volumeProblem) notes.push(`Rejected: ${volumeProblem}`);
+  if (scopeProblem) notes.push(`Rejected: ${scopeProblem}`);
 
   return {
     id: stableId('arb', ks),

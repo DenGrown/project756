@@ -16,8 +16,9 @@ REM the book is served by sb.gamdom.onebittech.com, a separate platform). Add it
 REM back only if Gamdom switches its betbyIntegration feature flag on again.
 set "ENABLED_SOURCES=polymarket,kalshi,duel,bcgame,roobet,riobet"
 
-REM Kalshi is reachable only from a non-RU exit; this is the working proxy.
-set "KALSHI_PROXY_URL=http://45.65.224.74:999"
+REM Kalshi is reachable only from a non-RU exit. These free proxies rotate:
+REM when Kalshi shows degraded, test both and swap the working one in here.
+set "KALSHI_PROXY_URL=http://194.67.120.148:10808"
 
 REM hub = one API process that also supervises the per-venue workers.
 set "COLLECTOR_MODE=hub"

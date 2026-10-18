@@ -512,6 +512,17 @@ export class KalshiAdapter implements SourceAdapter {
             sport,
             league: competition,
             eventUrl,
+            /*
+             * The venue's own wording, kept for the engine's market-scope guard:
+             * Kalshi titles a playoff game "Game 5: Tampa Bay vs Cleveland", and
+             * a series market would say so only in these fields. rawMarketTitle
+             * is normalised to "Match Winner (12)", so without them the guard
+             * would be blind for this source.
+             */
+            title: event?.title ?? undefined,
+            subTitle: event?.sub_title ?? undefined,
+            yesSubTitle: market.yes_sub_title ?? undefined,
+            noSubTitle: market.no_sub_title ?? undefined,
             volume24h: fp(market.volume_24h_fp),
             /*
              * Traded volume of THIS market in USD. Kalshi reports contracts

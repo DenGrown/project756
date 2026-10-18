@@ -350,6 +350,10 @@ function basketQuote(
     feesEnabled?: boolean;
     /** Traded volume of this market in USD; null simulates an unreported one. */
     volumeUsd?: number | null;
+    /** The venue's own market question, as the market-scope guard would see it. */
+    question?: string;
+    /** Broad sport tag; esports keeps "(BO3)" as a match format. */
+    sport?: string;
   } = {},
 ): OddsQuote {
   const declared = opts.declared ?? ['home', 'draw', 'away'];
@@ -368,13 +372,14 @@ function basketQuote(
     priceSide: 'ask',
     marketStatus: 'open',
     metadata: {
-      sport: 'soccer',
+      sport: opts.sport ?? 'soccer',
       startTime: opts.startTime ?? '2026-06-01T18:00:00.000Z',
       payout: 1,
       outcomes: declared,
       feesEnabled: opts.feesEnabled ?? false,
       // Omitted entirely when null, to mimic a venue that publishes no volume.
       ...(opts.volumeUsd === null ? {} : { volumeUsd: opts.volumeUsd ?? 50_000 }),
+      ...(opts.question === undefined ? {} : { question: opts.question }),
     },
   };
   return normalizeQuote(raw, { observedAt: new Date() });
@@ -589,6 +594,67 @@ describe('prediction-market volume gate (mandatory)', () => {
       basketQuote('kalshi', 'Lyon vs Crystal Palace', 'away', 0.3, { volumeUsd: 12_000 }),
     ]);
     expect(result.opportunities).toHaveLength(0);
+  });
+});
+
+describe('market scope: a series market never pairs with a single game', () => {
+  const bookLeg = (role: 'home' | 'draw' | 'away', odds: number): OddsQuote => {
+    const raw: RawQuote = {
+      ...quote('bcgame', 'series-fixture', role, odds, { eventTitle: 'Tampa Bay vs Cleveland' }).raw,
+      metadata: {
+        sport: 'baseball',
+        startTime: '2026-06-01T18:00:00.000Z',
+        outcomes: ['home', 'draw', 'away'],
+        betbyMarketId: '1',
+      },
+    };
+    return normalizeQuote(raw, { observedAt: new Date() });
+  };
+
+  it('drops a pair where the prediction market covers the whole series', () => {
+    // The live case: "best of 7 games" on one side, game 5 on the other.
+    const result = analyse([
+      basketQuote('kalshi', 'Tampa Bay vs Cleveland', 'home', 0.2, {
+        sport: 'baseball',
+        question: 'Tampa Bay Rays vs Cleveland Guardians (best of 7 games)',
+      }),
+      bookLeg('draw', 6), bookLeg('away', 8),
+    ]);
+    expect(result.opportunities).toHaveLength(0);
+  });
+
+  it('still reports the same pair when both sides price the same single game', () => {
+    const result = analyse([
+      basketQuote('kalshi', 'Tampa Bay vs Cleveland', 'home', 0.2, {
+        sport: 'baseball',
+        question: 'Game 5: Tampa Bay vs Cleveland',
+      }),
+      bookLeg('draw', 6), bookLeg('away', 8),
+    ]);
+    expect(result.opportunities).toHaveLength(1);
+  });
+
+  it('keeps an esports match winner written as a best-of series', () => {
+    const esportsBook = (role: 'home' | 'draw' | 'away', odds: number): OddsQuote => {
+      const raw: RawQuote = {
+        ...quote('bcgame', 'esports-fixture', role, odds, { eventTitle: 'FURIA vs BetBoom Team' }).raw,
+        metadata: {
+          sport: 'esports',
+          startTime: '2026-06-01T18:00:00.000Z',
+          outcomes: ['home', 'draw', 'away'],
+          betbyMarketId: '1',
+        },
+      };
+      return normalizeQuote(raw, { observedAt: new Date() });
+    };
+    const result = analyse([
+      basketQuote('polymarket', 'FURIA vs BetBoom Team', 'home', 0.2, {
+        sport: 'esports',
+        question: 'Counter-Strike: FURIA vs BetBoom Team (BO5) - Thunderpick Playoffs',
+      }),
+      esportsBook('draw', 6), esportsBook('away', 8),
+    ]);
+    expect(result.opportunities).toHaveLength(1);
   });
 });
 

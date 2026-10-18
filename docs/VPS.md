@@ -39,6 +39,7 @@ No `.env` file is required; the defaults are safe. Copy `.env.example` to
 | `STRICT_MIXED_CEILING` | `false` | `true` hides such baskets until the fixture is confirmed by hand. |
 | `MIN_PREDICTION_MARKET_VOLUME_USD` | `200` | Traded volume (USD) of the prediction MARKET itself — not the event — required before a contract leg is trusted. `500` is the stricter setting. |
 | `REQUIRE_PREDICTION_VOLUME` | `true` | Mandatory gate: a contract leg with no published volume, or below the floor, drops the whole comparison. |
+| `REQUIRE_SINGLE_MATCH_SCOPE` | `true` | Mandatory gate: a leg whose own wording describes a series, aggregate or season market (`best of 7 games`, `series winner`, `total games played`) drops the comparison — such a price is not one match. |
 | `MIN_SOURCE_INTERVAL_MS` | `30000` | Per-venue politeness floor. |
 | `MIN_GROSS_ROI_PERCENT` | `0.5` | Minimum gross ROI (%) reported. |
 | `ARB_INCLUDE_NON_ARB` | `false` | Also report losing combinations (diagnostic). |

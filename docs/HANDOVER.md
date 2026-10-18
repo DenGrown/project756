@@ -352,6 +352,22 @@ cd packages/backend; npx tsx src/collectors/snapshots.integration.ts
   `meta.thresholds` у `/api/arbitrage`, и клиент применяет тот же ранжир
   (сомнительное — в конец).
 
+- **Область рынка — обязательная проверка (18.10).** Ложная вилка появлялась, когда
+  рынок **серии** («best of 7 games», «series winner», «Total Games Played», «…Champion»)
+  сравнивался с **одним матчем**: те же команды, часто то же время старта, но цена
+  серии в разы шире одной игры — отсюда двойной ROI. Улика с площадки: Kalshi титулует
+  игры серии как `Game 5: Tampa Bay vs Cleveland`, а у Polymarket те же команды
+  встречаются в рынке всей серии. Теперь `normalization/marketScope.ts` собирает
+  **весь доступный текст рынка** (`rawMarketTitle`, `rawEventTitle`, `question`,
+  `title`, `subTitle`, `yesSubTitle`/`noSubTitle`, `competition`) и отбрасывает
+  сравнение, если хотя бы одно плечо выглядит как серия/агрегат/фьючерс
+  (`REQUIRE_SINGLE_MATCH_SCOPE=true`). Ключевые исключения, чтобы не сломать
+  киберспорт: `(BO3)`/`(BO5)` — это сам матч, а не серия; слово `championship`
+  (турнир) не путается с `champion` (фьючерс). Polymarket такие рынки больше не
+  берёт вовсе, Kalshi отдаёт свои заголовки в metadata (`title`, `subTitle`,
+  `yesSubTitle`) — иначе проверке было бы нечего читать, ведь его `rawMarketTitle`
+  нормализован в «Match Winner (12)».
+
 - **Прокси для Kalshi.** 17.10 вечером `http://194.67.120.148:10808` (DE) умер
   (`fetch failed`); рабочий резерв — `http://45.65.224.74:999` (AR, ~3 с на запрос).
   С ним `KALSHI_CYCLE_BUDGET_MS` поднят до 180000, Kalshi читает ~1400 котировок.

@@ -658,6 +658,65 @@ describe('market scope: a series market never pairs with a single game', () => {
   });
 });
 
+describe('market scope: a BetBy series tournament never prices a single game', () => {
+  /**
+   * The live false pair: Duel "Winner (incl. overtime)" against BC.Game's
+   * "Software Results (Best of 7 games)" tournament, same teams, same tip-off.
+   * BetBy hides the series in the tournament name, so this is exactly the text
+   * the guard must see.
+   */
+  const bookSide = (
+    sourceId: SourceId,
+    role: 'home' | 'away',
+    odds: number,
+    league: string,
+    marketTitle = 'Winner (incl. overtime)',
+  ): OddsQuote => {
+    const raw: RawQuote = {
+      sourceId,
+      externalEventId: `betby_${sourceId}_wnba`,
+      externalMarketId: `betby_${sourceId}_wnba:219`,
+      externalOutcomeId: `betby_${sourceId}_wnba:219:${role}`,
+      rawEventTitle: 'Golden State Valkyries - Atlanta Dream',
+      rawMarketTitle: 'Match Winner (12)',
+      rawOutcomeLabel: role === 'home' ? 'Home' : 'Away',
+      rawValue: odds,
+      oddsType: 'decimal',
+      side: role === 'away' ? 'no' : 'yes',
+      currency: 'USD',
+      priceSide: 'ask',
+      marketStatus: 'open',
+      metadata: {
+        sport: 'basketball',
+        startTime: '2026-10-20T00:10:00.000Z',
+        outcomes: ['home', 'away'],
+        betbyMarketId: '219',
+        betbyMarketTitle: marketTitle,
+        league,
+      },
+    };
+    return normalizeQuote(raw, { observedAt: new Date() });
+  };
+
+  it('drops a series leg before it can pair with a single game', () => {
+    const result = analyse([
+      bookSide('duel', 'home', 1.76, 'USA · WNBA'),
+      bookSide('bcgame', 'away', 2.6, 'USA · WNBA Series Results (Best of 7 games)'),
+    ]);
+    expect(result.opportunities).toHaveLength(0);
+  });
+
+  it('keeps the same pair when both sides price the single game', () => {
+    const result = analyse([
+      bookSide('duel', 'home', 1.76, 'USA · WNBA'),
+      bookSide('bcgame', 'away', 2.6, 'USA · WNBA'),
+    ]);
+    expect(result.opportunities).toHaveLength(1);
+    // The real number from the screenshot: 1.76 / 2.60 -> 4.95% before fees.
+    expect(result.opportunities[0]!.grossRoiPercent).toBeCloseTo(4.95, 1);
+  });
+});
+
 describe('15. cross-venue fixture merging', () => {  it('merges two spellings of the same fixture into one event', () => {
     // "Torreense" vs "SC União Torreense" and "Sunderland" vs "Sunderland AFC"
     // are not exact matches; the fuzzy pass must still fuse them.

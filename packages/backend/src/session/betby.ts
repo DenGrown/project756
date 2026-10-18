@@ -52,6 +52,12 @@ export interface BetbyEvent {
   scheduled: number | null;
   categoryId: string | null;
   tournamentId: string | null;
+  /**
+   * Tournament name from the payload's `tournaments` map. It carries the
+   * wording that tells a single game from a series: BetBy puts a whole series
+   * into its own tournament called "... Series Results (Best of 7 games)".
+   */
+  tournamentName: string | null;
   /** marketId -> specifier -> outcomeId -> decimal odds. */
   markets: Record<string, Record<string, Record<string, number>>>;
 }
@@ -141,6 +147,16 @@ export function parsePrematchChunk(raw: unknown): BetbyEvent[] {
   const events = root ? asRecord(root.events) : null;
   if (!events) return [];
 
+  // tournament id -> name; the only place a series market says so.
+  const tournamentNames = new Map<string, string>();
+  const tournaments = root ? asRecord(root.tournaments) : null;
+  if (tournaments) {
+    for (const [id, value] of Object.entries(tournaments)) {
+      const t = asRecord(value);
+      if (t && typeof t.name === 'string' && t.name.trim() !== '') tournamentNames.set(id, t.name);
+    }
+  }
+
   const out: BetbyEvent[] = [];
   for (const [id, eventRaw] of Object.entries(events)) {
     const e = asRecord(eventRaw);
@@ -157,6 +173,7 @@ export function parsePrematchChunk(raw: unknown): BetbyEvent[] {
     }
 
     const scheduled = typeof desc.scheduled === 'number' ? desc.scheduled : null;
+    const tournamentId = str(desc.tournament);
     out.push({
       id,
       sportId: str(desc.sport) ?? '',
@@ -165,7 +182,8 @@ export function parsePrematchChunk(raw: unknown): BetbyEvent[] {
       competitors,
       scheduled,
       categoryId: str(desc.category),
-      tournamentId: str(desc.tournament),
+      tournamentId,
+      tournamentName: tournamentId ? tournamentNames.get(tournamentId) ?? null : null,
       markets: parseMarketBook(e.markets),
     });
   }
@@ -186,6 +204,7 @@ export function parsePrematch(chunks: unknown[]): BetbyEvent[] {
         existing.competitors = event.competitors;
       }
       if (!existing.slug && event.slug) existing.slug = event.slug;
+      if (!existing.tournamentName && event.tournamentName) existing.tournamentName = event.tournamentName;
       for (const [marketId, specs] of Object.entries(event.markets)) {
         existing.markets[marketId] = { ...existing.markets[marketId], ...specs };
       }
@@ -361,7 +380,13 @@ export function eventsToQuotes(
         eventUrl,
         metadata: {
           sport,
-          league: event.tournamentId,
+          /*
+           * The tournament NAME, not just its numeric id. "MLB Series Results
+           * (Best of 7 games)" is how BetBy marks a series market, and without
+           * the name the engine could not tell it from a single game.
+           */
+          league: event.tournamentName ?? event.tournamentId,
+          tournamentId: event.tournamentId,
           startTime,
           // Prematch metadata stays byte-identical: the live flag is only added
           // for in-play captures.

@@ -15,7 +15,7 @@ import {
 } from './math.js';
 import { evaluateFreshness, legTimeSkewSeconds } from './freshness.js';
 import { classifyMarket, canonicalName } from '../normalization/normalize.js';
-import { marketScopeProblem } from '../normalization/marketScope.js';
+import { marketScopeProblem, isAggregateScopeQuote } from '../normalization/marketScope.js';
 import { config } from '../config.js';
 import { stableId } from '../matching/eventMatcher.js';
 
@@ -384,6 +384,16 @@ export function runEngine(input: EngineInput): EngineResult {
   for (const quote of quotes) {
     if (!quote.isArbitrageEligible) continue;
     if (quote.canonicalEventId && rejectedEventIds.has(quote.canonicalEventId)) continue;
+    /*
+     * Market scope, applied before any grouping: a quote that describes a
+     * series, aggregate or season market must not compete for a role at all.
+     * Dropping it here (rather than rejecting the finished basket) lets the
+     * same canonical event still produce a legitimate pair from the single-game
+     * quotes of both venues. BetBy is the live example: the whole series sits
+     * in its own tournament called "... Series Results (Best of 7 games)", and
+     * the matcher merges it into the same event because teams and tip-off match.
+     */
+    if (config.engine.requireSingleMatchScope && isAggregateScopeQuote(quote)) continue;
     const verdict = evaluateFreshness(quote, now, {
       sourceDown: !reachableSources.has(quote.sourceId),
     });

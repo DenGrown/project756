@@ -16,6 +16,8 @@ const AGGREGATE_CASES: Array<[string, string]> = [
   ['Will the Yankees sweep the ALDS?', 'baseball'],
   ['UCL: Real Madrid vs Man City 1st leg', 'soccer'],
   ['Will Atlanta Dream win the 2026 WNBA Finals', 'basketball'],
+  ['USA · WNBA Series Results (Best of 7 games)', 'basketball'],
+  ['MLB Series Results (Best of 7 games)', 'baseball'],
   ['Will the Anaheim Ducks be named the 2026-27 NHL Stanley Cup Champion', 'hockey'],
   // "BO5" in prose is a series anywhere outside esports.
   ['Lakers vs Celtics BO5', 'basketball'],

@@ -393,14 +393,28 @@ cd packages/backend; npx tsx src/collectors/snapshots.integration.ts
   игры серии как `Game 5: Tampa Bay vs Cleveland`, а у Polymarket те же команды
   встречаются в рынке всей серии. Теперь `normalization/marketScope.ts` собирает
   **весь доступный текст рынка** (`rawMarketTitle`, `rawEventTitle`, `question`,
-  `title`, `subTitle`, `yesSubTitle`/`noSubTitle`, `competition`) и отбрасывает
-  сравнение, если хотя бы одно плечо выглядит как серия/агрегат/фьючерс
+  `title`, `subTitle`, `yesSubTitle`/`noSubTitle`, `league`, `betbyMarketTitle`) и
+  отбрасывает сравнение, если хотя бы одно плечо выглядит как серия/агрегат/фьючерс
   (`REQUIRE_SINGLE_MATCH_SCOPE=true`). Ключевые исключения, чтобы не сломать
   киберспорт: `(BO3)`/`(BO5)` — это сам матч, а не серия; слово `championship`
   (турнир) не путается с `champion` (фьючерс). Polymarket такие рынки больше не
   берёт вовсе, Kalshi отдаёт свои заголовки в metadata (`title`, `subTitle`,
   `yesSubTitle`) — иначе проверке было бы нечего читать, ведь его `rawMarketTitle`
   нормализован в «Match Winner (12)».
+
+  **BetBy: серия — это отдельный турнир.** У белых лейблов BetBy рынок всей серии
+  лежит не в названии рынка, а в **названии турнира**: `USA · WNBA Series Results
+  (Best of 7 games)` против `USA · WNBA` с рынком `Winner (incl. overtime)`. Парсер
+  раньше сохранял только `tournamentId` (число) и терял имя, поэтому проверка была
+  слепой, и матчер склеивал оба события (команды и время совпадают). Что сделано:
+  `parsePrematchChunk` читает карту `tournaments` из чанка, `metadata.league` теперь
+  содержит **имя** турнира (`tournamentId` остался отдельным полем). Кроме того,
+  отбраковка перенесена **до группировки** (`isAggregateScopeQuote` в `runEngine`):
+  серийная котировка не участвует в выборе роли, поэтому то же событие всё ещё может
+  дать законную пару из котировок одиночной игры. Проверено живьём: строка
+  `Golden State Valkyries – Atlanta Dream` +4.95% (Duel 1.760 / BC.Game 2.600,
+  рынок серии) исчезла, а у события остались только честные отрицательные сравнения;
+  4 серийные котировки на площадку (из ~5000) просто не допускаются к сравнению.
 
 - **Прокси для Kalshi.** 17.10 вечером `http://194.67.120.148:10808` (DE) умер
   (`fetch failed`); рабочий резерв — `http://45.65.224.74:999` (AR, ~3 с на запрос).

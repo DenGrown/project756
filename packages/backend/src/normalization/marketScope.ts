@@ -57,6 +57,10 @@ export function scopeTextOf(quote: Pick<RawQuote, 'rawMarketTitle' | 'rawEventTi
     stringOf(meta.noSubTitle),
     stringOf(meta.eventTitle),
     stringOf(meta.competition),
+    // BetBy keeps the series wording in the tournament name, and the market's
+    // own label in betbyMarketTitle ("Winner (incl. overtime)").
+    stringOf(meta.league),
+    stringOf(meta.betbyMarketTitle),
   ].filter((part): part is string => part !== null).join(' | ');
 }
 
@@ -85,4 +89,14 @@ export function marketScopeProblem(legs: readonly OddsQuote[]): string | null {
     return `${venue}: "${text.split(' | ')[0]}" looks like a series or aggregate market, not a single match.`;
   }
   return null;
+}
+
+/**
+ * True when this quote's own wording describes a series/aggregate/season
+ * market. The engine drops such quotes before grouping, so they can never take
+ * a role in a single-fixture basket.
+ */
+export function isAggregateScopeQuote(quote: Pick<OddsQuote, 'raw'>): boolean {
+  const text = scopeTextOf(quote.raw);
+  return text !== '' && isAggregateScopeText(text, sportOf(quote.raw));
 }

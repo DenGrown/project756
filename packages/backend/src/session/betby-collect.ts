@@ -29,7 +29,7 @@ export interface BetbyCapture {
   bytes: number;
 }
 
-function emptyCapture(): BetbyCapture {
+export function emptyCapture(): BetbyCapture {
   return {
     brandId: null,
     lang: null,
@@ -99,15 +99,7 @@ export class BetbyCollector {
   }
 
   private absorbSports(json: unknown): void {
-    if (!json || typeof json !== 'object') return;
-    const sports = (json as Record<string, unknown>).sports;
-    if (!sports || typeof sports !== 'object') return;
-    for (const [id, value] of Object.entries(sports as Record<string, unknown>)) {
-      if (!value || typeof value !== 'object') continue;
-      const s = value as Record<string, unknown>;
-      const slug = typeof s.slug === 'string' ? s.slug : typeof s.name === 'string' ? s.name : null;
-      if (slug) this.capture.sportSlugs[id] = slug;
-    }
+    absorbSports(json, this.capture);
   }
 
   /** Resolve once every in-flight body read has settled. */
@@ -115,6 +107,19 @@ export class BetbyCollector {
     const pending = this.pending;
     this.pending = [];
     await Promise.allSettled(pending);
+  }
+}
+
+/** sportId -> slug from any chunk that carries a `sports` map. */
+export function absorbSports(json: unknown, capture: BetbyCapture): void {
+  if (!json || typeof json !== 'object') return;
+  const sports = (json as Record<string, unknown>).sports;
+  if (!sports || typeof sports !== 'object') return;
+  for (const [id, value] of Object.entries(sports as Record<string, unknown>)) {
+    if (!value || typeof value !== 'object') continue;
+    const s = value as Record<string, unknown>;
+    const slug = typeof s.slug === 'string' ? s.slug : typeof s.name === 'string' ? s.name : null;
+    if (slug) capture.sportSlugs[id] = slug;
   }
 }
 

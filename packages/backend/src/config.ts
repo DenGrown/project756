@@ -143,6 +143,26 @@ export const config = {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
+
+  /**
+   * BetBy white-label books. Their own endpoints answer a plain HTTP request
+   * (no cookie, no token), so the browser is only a fallback - see
+   * `sources/browserSession.ts`.
+   */
+  betby: {
+    /** `http` | `browser` | `auto` (auto = HTTP, browser when HTTP comes back empty). */
+    transport: str('BETBY_TRANSPORT', 'auto'),
+    /** Set false to forbid Chromium entirely, even as a fallback. */
+    browserFallback: bool('BETBY_BROWSER_FALLBACK', true),
+    /** Politeness gap between book chunks. */
+    httpGapMs: num('BETBY_HTTP_GAP_MS', 150),
+    /** Hard budget for one book read. */
+    httpBudgetMs: num('BETBY_HTTP_BUDGET_MS', 60_000),
+    /** Cap on followed chunks, so a runaway version list cannot hammer a brand. */
+    httpMaxChunks: num('BETBY_HTTP_MAX_CHUNKS', 40),
+    /** Below this the HTTP read is treated as broken and the browser takes over. */
+    httpMinQuotes: num('BETBY_HTTP_MIN_QUOTES', 200),
+  },
 } as const;
 
 export type Config = typeof config;

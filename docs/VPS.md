@@ -28,6 +28,9 @@ No `.env` file is required; the defaults are safe. Copy `.env.example` to
 | `SCRAPE_HUMAN_WAIT_MS` | `120000` | How long a scraped page waits for a manual challenge solve. |
 | `SCRAPE_PROFILE_DIR` | `./data/profiles` | Persistent browser profile per venue. |
 | `SCRAPE_BLOCK_ASSETS` | `false` | Abort images/media/fonts (and Chromium's image flag) to cut page weight. Off by default: on a fresh profile it can stop the sportsbook engine from hydrating, which also broke live sessions. Never enable it for live (`launchArgsFor(false)`). |
+| `BETBY_TRANSPORT` | `auto` | `http` reads the BetBy book over plain HTTP (no browser, ~0 RAM), `browser` keeps the rendered-page path, `auto` falls back to the browser only when HTTP comes back too small. Per venue: `BETBY_TRANSPORT_<VENUE>`. |
+| `BETBY_BROWSER_FALLBACK` | `true` | `false` forbids Chromium for BetBy books entirely. |
+| `BETBY_HTTP_MIN_QUOTES` | `200` | Below this the HTTP read counts as broken and (in `auto`) the browser takes over. |
 | `BROWSER_JS_HEAP_MB` | `1024` | V8 heap ceiling per Chromium. Too small and the sportsbook fails to hydrate while parsing its large JSON snapshots. |
 | `BROWSER_RECYCLE_CYCLES` | `20` | Recycle a venue's persistent Chromium context every N prematch cycles so memory cannot grow over multi-day runs. `0` or less disables recycling; the saved profile survives each recycle. |
 | `GATE_COOLDOWN_MS` | `600000` | Pause a venue after an unresolved security check instead of retrying every cycle. |

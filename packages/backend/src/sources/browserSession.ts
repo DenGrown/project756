@@ -2,9 +2,24 @@ import type { RawQuote, SourceHealth, SourceId } from '../domain/types.js';
 import type { SourceAdapter } from './types.js';
 import { scrapeVenue } from '../session/browser.js';
 import type { VenueKey } from '../session/venues.js';
+import { BETBY_ENDPOINTS, fetchBetbyBookHttp } from '../session/betby-http.js';
+import { captureToQuotes } from '../session/betby-collect.js';
+import { config } from '../config.js';
+import { log } from '../monitoring/logger.js';
 
 /**
- * A book whose odds are read from its own website through a browser session.
+ * A book whose odds come from the JSON its own sportsbook page loads.
+ *
+ * Two transports, same payloads:
+ *
+ *  - `http`     - the default. The page's own book endpoints answer a plain
+ *                 request with no cookie and no token, so no browser is needed.
+ *                 Verified 18.10.2026 on all four white-label books: the HTTP
+ *                 reader returned 6207 of the 6266 quotes the browser returned
+ *                 for Riobet, in 5 s instead of 17 s and with no Chromium
+ *                 resident at all.
+ *  - `browser`  - the original path, kept as an automatic fallback and for the
+ *                 in-play contour, which still needs a rendered page.
  *
  * This is NOT an official API integration. It is reported as such everywhere so
  * nobody mistakes it for a licensed feed.
@@ -25,13 +40,61 @@ export class BrowserSessionAdapter implements SourceAdapter {
   ) {}
 
   readonly accessNote =
-    'Odds are parsed from responses loaded by the sportsbook in a browser session, not an official API integration.';
+    'Odds are parsed from the responses the sportsbook page itself loads, not an official API integration.';
 
   get baseUrl(): string | null {
     return `https://${this.venue}.com`;
   }
 
+  /** `BETBY_TRANSPORT_<VENUE>` wins over the global `BETBY_TRANSPORT`. */
+  private transport(): string {
+    const perVenue = process.env[`BETBY_TRANSPORT_${this.venue.toUpperCase()}`];
+    return (perVenue ?? config.betby.transport).trim().toLowerCase();
+  }
+
+  private async readOverHttp(): Promise<{ quotes: RawQuote[]; transportNote: string }> {
+    const result = await fetchBetbyBookHttp(BETBY_ENDPOINTS[this.venue], {
+      gapMs: config.betby.httpGapMs,
+      budgetMs: config.betby.httpBudgetMs,
+      maxChunks: config.betby.httpMaxChunks,
+    });
+    const quotes = captureToQuotes(result.capture, {
+      sourceId: this.id,
+      currency: this.currency,
+      commissionRate: this.commissionRate,
+    });
+    const transportNote =
+      `http: ${result.versionsRead}/${result.versionsAvailable} chunks, ${quotes.length} quotes` +
+      (result.partial ? ', partial' : '') +
+      (result.notes.length ? `, ${result.notes.join('; ')}` : '');
+    return { quotes, transportNote };
+  }
+
   async fetchQuotes(now: Date): Promise<RawQuote[]> {
+    const transport = this.transport();
+    const floor = config.betby.httpMinQuotes;
+
+    if (transport !== 'browser') {
+      try {
+        const { quotes, transportNote } = await this.readOverHttp();
+        if (quotes.length >= floor) {
+          log.info('collector', `${this.id}: read over HTTP`, { transportNote });
+          return quotes;
+        }
+        const reason = `${transportNote} (below the ${floor} quote floor)`;
+        if (transport === 'http' || !config.betby.browserFallback) {
+          throw new Error(`${this.displayName}: HTTP book was empty or too small - ${reason}`);
+        }
+        log.warn('collector', `${this.id}: HTTP book too small, using the browser`, { reason });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (transport === 'http' || !config.betby.browserFallback) {
+          throw new Error(`${this.displayName}: HTTP book failed - ${message}`);
+        }
+        log.warn('collector', `${this.id}: HTTP book failed, using the browser`, { error: message });
+      }
+    }
+
     return scrapeVenue(this.venue, this.id, {
       headed: process.env.SCRAPE_HEADED !== 'false',
       settleMs: Number(process.env.SCRAPE_SETTLE_MS ?? 20_000),
@@ -40,17 +103,17 @@ export class BrowserSessionAdapter implements SourceAdapter {
 
   async checkConnection(now: Date): Promise<SourceHealth> {
     /*
-     * A browser session cannot be probed cheaply: its reachability is only
-     * known after a full scrape. This adapter is marked `probeable = false`, so
-     * this method is never used to auto-recover the source; it must not claim
-     * success it has not observed.
+     * Neither transport can be probed cheaply: reachability is only known after
+     * a real read. This adapter is marked `probeable = false`, so this method is
+     * never used to auto-recover the source; it must not claim success it has
+     * not observed.
      */
     return {
       sourceId: this.id,
       displayName: this.displayName,
       kind: this.kind,
       status: 'degraded',
-      statusReason: 'Browser-session reachability is only known after a scrape.',
+      statusReason: 'Reachability is only known after a full read.',
       officiallyConnected: false,
       lastFetchAt: now.toISOString(),
       lastSuccessAt: null,

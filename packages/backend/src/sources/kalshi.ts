@@ -250,7 +250,26 @@ const MONTHS: Record<string, number> = {
   JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11,
 };
 
-function tickerStartTime(ticker: string | undefined): string | null {
+/**
+ * Event windows, when Kalshi's timestamp is the end of one.
+ *
+ * Soccer tickers carry no time and `occurrence_datetime` is the end of the
+ * event window (kickoff + 3h), not the kickoff. Verified on UCL, UEL, Ligue 1
+ * and Eliteserien; without this shift every soccer fixture landed three hours
+ * after the bookmaker's kickoff and never matched.
+ */
+const EVENT_WINDOW_MS: Readonly<Record<string, number>> = {
+  soccer: 3 * 3_600_000,
+};
+
+export function shiftFromEventWindow(iso: string | undefined, sport: string): string | null {
+  const window = EVENT_WINDOW_MS[sport];
+  if (!iso || window === undefined) return null;
+  const at = Date.parse(iso);
+  return Number.isFinite(at) ? new Date(at - window).toISOString() : null;
+}
+
+export function tickerStartTime(ticker: string | undefined): string | null {
   if (!ticker) return null;
   const m = TICKER_TIME_RE.exec(ticker);
   if (!m) return null;
@@ -473,12 +492,20 @@ export class KalshiAdapter implements SourceAdapter {
         const { market, role, ask } = entry;
         const payout = fp(market.notional_value_dollars) ?? 1;
         if (ask >= payout) continue;
-        // Prefer the kickoff encoded in the ticker: settlement timestamps are
-        // hours late and made different games of one series look identical.
+        /*
+         * Kickoff. The ticker is authoritative when it carries a time. Soccer
+         * tickers do not (`KXUCLGAME-26OCT21LILGAL` has only a date), and there
+         * `occurrence_datetime` is the END of the event window, not the start:
+         * verified against UCL, UEL, Ligue 1 and Eliteserien, all exactly three
+         * hours late. Using it as the kickoff silently killed every cross-venue
+         * soccer match (a 3h gap never passes the 30-minute window).
+         */
         const startTime =
           tickerStartTime(market.ticker) ??
-          market.occurrence_datetime ??
+          shiftFromEventWindow(market.occurrence_datetime, sport) ??
+          shiftFromEventWindow(market.expected_expiration_time, sport) ??
           event?.strike_date ??
+          market.occurrence_datetime ??
           market.expected_expiration_time ??
           market.close_time ??
           market.open_time;

@@ -69,6 +69,15 @@ interface GroupKey {  canonicalEventId: string;
 }
 
 /**
+ * A venue whose orders cannot be placed from this machine. Polymarket answers
+ * "Restricted region" and Kalshi requires US residency, so both are read-only
+ * here: the price is public and comparable, but the trade is not executable.
+ */
+function isExecutionBlocked(sourceId: SourceId): boolean {
+  return config.execution.blockedSources.includes(sourceId);
+}
+
+/**
  * Traded volume of a prediction market, in USD, for the MARKET we would trade.
  *
  * Deliberately not the event total: one event can carry a dozen markets and its
@@ -622,6 +631,7 @@ function analyseMixedGroup(
       commissionRate: leg.commissionRate,
       liquidity: leg.liquidity,
       volumeUsd: predictionVolumeUsd(leg),
+      executionBlocked: isExecutionBlocked(leg.sourceId),
       observedAt: leg.observedAt,
       isDemo: leg.isDemo,
       eventUrl: leg.eventUrl ?? null,
@@ -655,6 +665,7 @@ function analyseMixedGroup(
     netRoiPercent: netRoi,
     isPreliminary: feesUnknown,
     isLive,
+    executable: legs.every((leg) => !isExecutionBlocked(leg.sourceId)),
     currency: legs[0]!.currency,
     budgetUsed: budget,
     theoreticalPayout: payout,
@@ -769,6 +780,7 @@ function analyseDecimalGroup(
     commissionRate: leg.commissionRate,
     liquidity: leg.liquidity,
     volumeUsd: predictionVolumeUsd(leg),
+    executionBlocked: isExecutionBlocked(leg.sourceId),
     observedAt: leg.observedAt,
     isDemo: leg.isDemo,
     eventUrl: leg.eventUrl ?? null,
@@ -829,6 +841,7 @@ function analyseDecimalGroup(
     netRoiPercent: allKnownCommissions ? netRoi : null,
     isPreliminary: !allKnownCommissions,
     isLive: legs.some((l) => l.raw.metadata?.isLive === true),
+    executable: legs.every((leg) => !isExecutionBlocked(leg.sourceId)),
     currency: legs[0]?.currency ?? config.engine.currency,
     budgetUsed: budget,
     theoreticalPayout: theoretical.payout,
@@ -935,6 +948,7 @@ function analyseContractGroup(
       commissionRate: yesQuote.commissionRate,
       liquidity: yesQuote.liquidity,
       volumeUsd: predictionVolumeUsd(yesQuote),
+      executionBlocked: isExecutionBlocked(yesQuote.sourceId),
       observedAt: yesQuote.observedAt,
       isDemo: yesQuote.isDemo,
       eventUrl: yesQuote.eventUrl ?? null,
@@ -953,6 +967,7 @@ function analyseContractGroup(
       commissionRate: noQuote.commissionRate,
       liquidity: noQuote.liquidity,
       volumeUsd: predictionVolumeUsd(noQuote),
+      executionBlocked: isExecutionBlocked(noQuote.sourceId),
       observedAt: noQuote.observedAt,
       isDemo: noQuote.isDemo,
       eventUrl: noQuote.eventUrl ?? null,
@@ -986,6 +1001,7 @@ function analyseContractGroup(
     netRoiPercent: feesEnabled ? null : analysis.roiPercent,
     isPreliminary: feesEnabled,
     isLive: [yesQuote, noQuote].some((l) => l.raw.metadata?.isLive === true),
+    executable: [yesQuote, noQuote].every((leg) => !isExecutionBlocked(leg.sourceId)),
     currency: yesQuote.currency,
     budgetUsed: budget,
     theoreticalPayout: budget * (analysis.netPayout / analysis.cost),
@@ -1103,6 +1119,7 @@ function analyseBasketGroup(
     commissionRate: leg.commissionRate,
     liquidity: leg.liquidity,
     volumeUsd: predictionVolumeUsd(leg),
+    executionBlocked: isExecutionBlocked(leg.sourceId),
     observedAt: leg.observedAt,
     isDemo: leg.isDemo,
     eventUrl: leg.eventUrl ?? null,
@@ -1163,6 +1180,7 @@ function analyseBasketGroup(
     netRoiPercent: feesEnabled ? null : netRoi,
     isPreliminary: feesEnabled,
     isLive: legs.some((l) => l.raw.metadata?.isLive === true),
+    executable: legs.every((leg) => !isExecutionBlocked(leg.sourceId)),
     currency: legs[0]?.currency ?? config.engine.currency,
     budgetUsed: budget,
     theoreticalPayout: budget * (analysis.netPayout / analysis.cost),

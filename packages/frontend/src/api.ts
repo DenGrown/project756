@@ -46,6 +46,8 @@ export interface ArbitrageLeg {
    * itself (not the whole event). Null for bookmaker legs.
    */
   volumeUsd: number | null;
+  /** True when this venue cannot be traded from here (region restriction). */
+  executionBlocked: boolean;
   observedAt: string;
   isDemo: boolean;
   selectionReason: string;
@@ -88,6 +90,11 @@ export interface ArbitrageOpportunity {
   isPreliminary: boolean;
   /** True when any leg is an in-play price. */
   isLive?: boolean;
+  /**
+   * False when a leg cannot be placed from this region (Polymarket's
+   * "Restricted region", Kalshi's US residency). Informative, not actionable.
+   */
+  executable?: boolean;
   currency: string;
   budgetUsed: number;
   theoreticalPayout: number;

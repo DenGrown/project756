@@ -29,6 +29,7 @@ function leg(
     commissionRate: 0,
     liquidity: 10_000,
     volumeUsd: null,
+    executionBlocked: false,
     observedAt: '2026-10-21T19:40:00.000Z',
     isDemo: false,
     eventUrl,
@@ -54,6 +55,7 @@ function opp(overrides: Partial<ArbitrageOpportunity> = {}): ArbitrageOpportunit
     netRoiPercent: 5.9,
     isPreliminary: true,
     isLive: false,
+    executable: true,
     currency: 'USD',
     budgetUsed: 1000,
     theoreticalPayout: 1050,
@@ -78,10 +80,11 @@ const baseCfg: TelegramConfig = {
   chatId: 'test-chat',
   minRoiPercent: 6,
   resendMinutes: 30,
+  alertNonExecutable: false,
 };
 
 const venueNames = (id: string): string =>
-  ({ bcgame: 'BC.Game', roobet: 'Roobet' })[id] ?? id;
+  ({ bcgame: 'BC.Game', roobet: 'Roobet', polymarket: 'Polymarket', duel: 'Duel.com' })[id] ?? id;
 
 describe('loadTelegramConfig', () => {
   it('defaults to enabled only when a token and chat are both set', () => {
@@ -118,6 +121,18 @@ describe('alertRoi', () => {
 
 describe('selectAlerts threshold', () => {
   const now = Date.now();
+
+  it('skips a row whose venue cannot be traded from this region', () => {
+    const blocked = opp({ id: 'blocked', netRoiPercent: 9, executable: false });
+    const clean = opp({ id: 'clean', netRoiPercent: 7, executable: true });
+    expect(selectAlerts([blocked, clean], new Map(), now, baseCfg).map((o) => o.id)).toEqual(['clean']);
+  });
+
+  it('sends a blocked row only when explicitly allowed', () => {
+    const blocked = opp({ id: 'blocked', netRoiPercent: 9, executable: false });
+    const cfg = { ...baseCfg, alertNonExecutable: true };
+    expect(selectAlerts([blocked], new Map(), now, cfg).map((o) => o.id)).toEqual(['blocked']);
+  });
 
   it('ignores 5.9% and selects 6.0%', () => {
     const low = opp({ id: 'low', netRoiPercent: 5.9, grossRoiPercent: 20 });
@@ -179,6 +194,19 @@ describe('formatOpportunity', () => {
     const text = formatOpportunity(opp({ isLive: true }), venueNames);
     expect(text).toContain('LIVE');
     expect(text).toContain('Team A — Team B');
+  });
+
+  it('names the region-restricted venue when the row cannot be executed', () => {
+    const blocked = opp({
+      executable: false,
+      legs: [
+        { ...leg('polymarket', 'away', 0.38, null), executionBlocked: true },
+        leg('duel', 'home', 1.67, null),
+      ],
+    });
+    const text = formatOpportunity(blocked, venueNames);
+    expect(text).toContain('⛔');
+    expect(text).toContain('Polymarket');
   });
 
   it('omits a leg link when it is absent', () => {

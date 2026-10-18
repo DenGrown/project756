@@ -244,6 +244,7 @@ async function readStream(
   if (versions.length === 0) notes.push('the book version list was empty');
 
   let partial = versions.length > capped.length;
+  let versionsRead = 0;
   for (const version of capped) {
     if (Date.now() >= deadline) {
       partial = true;
@@ -258,6 +259,7 @@ async function readStream(
     }
     chunks.push(chunk);
     capture.chunkCount += 1;
+    versionsRead += 1;
     absorbSports(chunk, capture);
     await settings.sleep(settings.gapMs);
   }
@@ -308,7 +310,7 @@ async function readStream(
   return {
     capture,
     versionsAvailable: versions.length,
-    versionsRead: chunks.length,
+    versionsRead,
     partial,
     networkFailure: state.networkFailure,
     notes,

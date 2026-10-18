@@ -35,6 +35,12 @@ REM Mandatory traded-volume floor for prediction markets (USD).
 REM 200 keeps most of the Polymarket line; 500 is the stricter setting.
 set "MIN_PREDICTION_MARKET_VOLUME_USD=200"
 
+REM BetBy books (BC.Game, Duel, Roobet, Riobet) are read over plain HTTP by
+REM default. Browser fallback is OFF: if a book cannot be read, the source goes
+REM degraded and we fix the endpoint - instead of silently spending ~1.3 GB on a
+REM Chromium that would fail the same way. Turn on only to diagnose a venue.
+set "BETBY_BROWSER_FALLBACK=false"
+
 REM Diagnostics. true  = the ROI slider in the UI can go below zero so near
 REM                        misses are visible (marked as diagnostic rows).
 REM                 false = only genuine arbitrage is listed.

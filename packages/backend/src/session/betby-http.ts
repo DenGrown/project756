@@ -1,4 +1,4 @@
-/**
+﻿/**
  * BetBy books over plain HTTP, with no browser in the loop.
  *
  * Verified 18.10.2026 against all four white-label books: the endpoints below
@@ -115,6 +115,7 @@ async function getJson(
   url: string,
   endpoint: BetbyEndpoint,
   opts: Required<Pick<BookFetchOptions, 'timeoutMs' | 'fetchImpl' | 'sleep'>>,
+  state?: { networkFailure: boolean },
 ): Promise<unknown | null> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
@@ -132,7 +133,11 @@ async function getJson(
       if (!response.ok) return null;
       const text = await response.text();
       return text ? (JSON.parse(text) as unknown) : null;
-    } catch {
+    } catch (error) {
+      // A connection-level failure (DNS, refused, timeout) is not something a
+      // browser would survive either; remember it so the caller can avoid a
+      // pointless and expensive fallback.
+      if (state) state.networkFailure = true;
       if (attempt === 0) {
         await opts.sleep(400);
         continue;
@@ -170,6 +175,12 @@ export interface BookFetchResult {
   versionsRead: number;
   /** True when the budget or the cap cut the read short. */
   partial: boolean;
+  /**
+   * True when the venue could not be reached at all (DNS, connect, timeout).
+   * The browser would fail the same way for these, so falling back to it only
+   * costs memory and hides the real cause.
+   */
+  networkFailure: boolean;
   /** Non-fatal problems, for the source health message. */
   notes: string[];
 }
@@ -197,9 +208,10 @@ async function readStream(
 ): Promise<BookFetchResult> {
   const capture = emptyCapture();
   const notes: string[] = [];
+  const state = { networkFailure: false };
   if (!endpoint) {
     notes.push('no BetBy HTTP endpoint configured for this venue');
-    return { capture, versionsAvailable: 0, versionsRead: 0, partial: false, notes };
+    return { capture, versionsAvailable: 0, versionsRead: 0, partial: false, networkFailure: false, notes };
   }
 
   const settings: Settings = {
@@ -219,10 +231,10 @@ async function readStream(
   capture.brandId = endpoint.brandId;
   capture.lang = endpoint.lang;
 
-  const initial = await getJson(`${base}/0`, endpoint, settings);
+  const initial = await getJson(`${base}/0`, endpoint, settings, state);
   if (!initial) {
     notes.push('the book version list did not answer');
-    return { capture, versionsAvailable: 0, versionsRead: 0, partial: false, notes };
+    return { capture, versionsAvailable: 0, versionsRead: 0, partial: false, networkFailure: state.networkFailure, notes };
   }
   absorbSports(initial, capture);
 
@@ -238,7 +250,7 @@ async function readStream(
       notes.push('budget exhausted before the last chunk');
       break;
     }
-    const chunk = await getJson(`${base}/${version}`, endpoint, settings);
+    const chunk = await getJson(`${base}/${version}`, endpoint, settings, state);
     if (chunk === null) {
       partial = true;
       notes.push(`chunk ${version} did not answer`);
@@ -261,7 +273,7 @@ async function readStream(
   while (cursor !== null && hops < settings.deltaHops && Date.now() < deadline) {
     if (seenVersions.has(cursor)) break;
     seenVersions.add(cursor);
-    const delta = await getJson(`${base}/${cursor}`, endpoint, settings);
+    const delta = await getJson(`${base}/${cursor}`, endpoint, settings, state);
     if (delta === null) {
       partial = true;
       notes.push(`delta ${cursor} did not answer`);
@@ -298,6 +310,7 @@ async function readStream(
     versionsAvailable: versions.length,
     versionsRead: chunks.length,
     partial,
+    networkFailure: state.networkFailure,
     notes,
   };
 }

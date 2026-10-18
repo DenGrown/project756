@@ -153,7 +153,7 @@ export const config = {
     /** `http` | `browser` | `auto` (auto = HTTP, browser when HTTP comes back empty). */
     transport: str('BETBY_TRANSPORT', 'auto'),
     /** Set false to forbid Chromium entirely, even as a fallback. */
-    browserFallback: bool('BETBY_BROWSER_FALLBACK', true),
+    browserFallback: bool('BETBY_BROWSER_FALLBACK', false),
     /** Politeness gap between book chunks. */
     httpGapMs: num('BETBY_HTTP_GAP_MS', 150),
     /** Hard budget for one book read. */

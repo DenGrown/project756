@@ -1,6 +1,6 @@
 import type { RawQuote, SourceHealth, SourceId } from '../domain/types.js';
 import type { SourceAdapter } from './types.js';
-import { scrapeVenue } from '../session/browser.js';
+import { scrapeVenue, closeVenue } from '../session/browser.js';
 import type { VenueKey } from '../session/venues.js';
 import { BETBY_ENDPOINTS, fetchBetbyBookHttp } from '../session/betby-http.js';
 import { captureToQuotes } from '../session/betby-collect.js';
@@ -52,7 +52,7 @@ export class BrowserSessionAdapter implements SourceAdapter {
     return (perVenue ?? config.betby.transport).trim().toLowerCase();
   }
 
-  private async readOverHttp(): Promise<{ quotes: RawQuote[]; transportNote: string }> {
+  private async readOverHttp(): Promise<{ quotes: RawQuote[]; transportNote: string; networkFailure: boolean }> {
     const result = await fetchBetbyBookHttp(BETBY_ENDPOINTS[this.venue], {
       gapMs: config.betby.httpGapMs,
       budgetMs: config.betby.httpBudgetMs,
@@ -68,7 +68,7 @@ export class BrowserSessionAdapter implements SourceAdapter {
       `http: ${result.versionsRead}/${result.versionsAvailable} chunks, ${quotes.length} quotes` +
       (result.partial ? ', partial' : '') +
       (result.notes.length ? `, ${result.notes.join('; ')}` : '');
-    return { quotes, transportNote };
+    return { quotes, transportNote, networkFailure: result.networkFailure };
   }
 
   async fetchQuotes(now: Date): Promise<RawQuote[]> {
@@ -77,12 +77,23 @@ export class BrowserSessionAdapter implements SourceAdapter {
 
     if (transport !== 'browser') {
       try {
-        const { quotes, transportNote } = await this.readOverHttp();
+        const { quotes, transportNote, networkFailure } = await this.readOverHttp();
         if (quotes.length >= floor) {
           log.info('collector', `${this.id}: read over HTTP`, { transportNote });
+          /*
+           * A previous cycle may have left a cached browser behind (a fallback
+           * or an older configuration). Release it as soon as HTTP works again:
+           * a dormant context still holds ~1.3 GB.
+           */
+          await closeVenue(this.venue).catch(() => undefined);
           return quotes;
         }
         const reason = `${transportNote} (below the ${floor} quote floor)`;
+        if (networkFailure) {
+          // The venue is unreachable at the network level; a browser would fail
+          // the same way and only cost memory.
+          throw new Error(`${this.displayName}: unreachable over HTTP - ${reason}`);
+        }
         if (transport === 'http' || !config.betby.browserFallback) {
           throw new Error(`${this.displayName}: HTTP book was empty or too small - ${reason}`);
         }

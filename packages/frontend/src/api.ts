@@ -46,6 +46,8 @@ export interface ArbitrageLeg {
    * itself (not the whole event). Null for bookmaker legs.
    */
   volumeUsd: number | null;
+  /** All-in price per contract (quoted price + modelled taker fee), 0..1. */
+  effectivePrice: number | null;
   observedAt: string;
   isDemo: boolean;
   selectionReason: string;

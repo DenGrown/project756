@@ -216,6 +216,13 @@ export interface ArbitrageLeg {
    * prediction markets whose volume is unknown.
    */
   volumeUsd: number | null;
+  /**
+   * All-in cost of one contract: the quoted price plus the venue's modelled
+   * taker fee, in the same 0..1 units as `contractPrice`. This is the number
+   * Polymarket shows as "Avg. Price" (38c quoted -> 39.18c all-in). Null for
+   * bookmaker legs.
+   */
+  effectivePrice: number | null;
   observedAt: string;
   isDemo: boolean;
   /** Clickable deep link to this leg's event on the venue. */

@@ -128,6 +128,13 @@ export const config = {
      * volume or trades below the floor above. Turn off only for diagnostics.
      */
     requirePredictionVolume: bool('REQUIRE_PREDICTION_VOLUME', true),
+    /**
+     * Optional strict depth check. When true, a basket whose stake does not fit
+     * at the quoted ask is dropped even in diagnostics; when false (default) the
+     * row is kept with an "insufficient displayed liquidity" note, so the
+     * operator can judge a smaller size themselves.
+     */
+    requireLiquidity: bool('REQUIRE_LIQUIDITY', false),
     /** Kalshi books are thinner; a separate floor keeps its quotes usable. */
     minKalshiNotionalUsd: num('MIN_KALSHI_NOTIONAL_USD', 200),
   },

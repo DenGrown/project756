@@ -92,6 +92,19 @@ function usd(value: number): string {
 }
 
 /**
+ * All-in cost of one contract: the quoted price plus the modelled taker fee.
+ * 38c quoted on Polymarket becomes 39.18c, which is exactly the "Avg. Price"
+ * its own widget shows for a fee-enabled sports market.
+ */
+function allInContractPrice(quote: OddsQuote): number | null {
+  if (quote.raw.oddsType !== 'contract_price') return null;
+  const effective = effectiveUnitPayoutCost(quote);
+  const payout = quote.contractPayout;
+  if (effective === null || payout === null || payout <= 0) return null;
+  return Number((effective * payout).toFixed(6));
+}
+
+/**
  * Mandatory liquidity gate for prediction markets.
  *
  * A contract leg with no published volume, or a volume under the floor, makes
@@ -622,6 +635,7 @@ function analyseMixedGroup(
       commissionRate: leg.commissionRate,
       liquidity: leg.liquidity,
       volumeUsd: predictionVolumeUsd(leg),
+      effectivePrice: allInContractPrice(leg),
       observedAt: leg.observedAt,
       isDemo: leg.isDemo,
       eventUrl: leg.eventUrl ?? null,
@@ -633,7 +647,7 @@ function analyseMixedGroup(
       ? payout / (leg.contractPayout ?? 1) : arbLegs[index]!.stake;
     return leg.liquidity === null || leg.liquidity >= required;
   });
-  if (!liquidityOk && !config.engine.includeNonArbitrage) return null;
+  if (!liquidityOk && (config.engine.requireLiquidity || !config.engine.includeNonArbitrage)) return null;
   // Fee-adjusted cost per unit of payout. This folds in the prediction-market
   // taker fees (Kalshi's 0.07 * p * (1 - p), Polymarket's 2% when enabled) and
   // the bookmaker commission, so the net figure is directly comparable. The
@@ -753,7 +767,7 @@ function analyseDecimalGroup(
 
   if (!liquidityOk) {
     notes.push('Rejected: the required stake exceeds the reported available size on at least one leg.');
-    if (!config.engine.includeNonArbitrage) return null;
+    if (config.engine.requireLiquidity || !config.engine.includeNonArbitrage) return null;
   }
 
   const arbLegs: ArbitrageLeg[] = legs.map((leg, i) => ({
@@ -769,6 +783,7 @@ function analyseDecimalGroup(
     commissionRate: leg.commissionRate,
     liquidity: leg.liquidity,
     volumeUsd: predictionVolumeUsd(leg),
+    effectivePrice: allInContractPrice(leg),
     observedAt: leg.observedAt,
     isDemo: leg.isDemo,
     eventUrl: leg.eventUrl ?? null,
@@ -935,6 +950,7 @@ function analyseContractGroup(
       commissionRate: yesQuote.commissionRate,
       liquidity: yesQuote.liquidity,
       volumeUsd: predictionVolumeUsd(yesQuote),
+      effectivePrice: allInContractPrice(yesQuote),
       observedAt: yesQuote.observedAt,
       isDemo: yesQuote.isDemo,
       eventUrl: yesQuote.eventUrl ?? null,
@@ -953,6 +969,7 @@ function analyseContractGroup(
       commissionRate: noQuote.commissionRate,
       liquidity: noQuote.liquidity,
       volumeUsd: predictionVolumeUsd(noQuote),
+      effectivePrice: allInContractPrice(noQuote),
       observedAt: noQuote.observedAt,
       isDemo: noQuote.isDemo,
       eventUrl: noQuote.eventUrl ?? null,
@@ -968,7 +985,7 @@ function analyseContractGroup(
   );
   if (!liquidityOk) {
     notes.push('Rejected: the required stake exceeds the available size in the order book.');
-    if (!config.engine.includeNonArbitrage) return null;
+    if (config.engine.requireLiquidity || !config.engine.includeNonArbitrage) return null;
   }
 
   return {
@@ -1103,6 +1120,7 @@ function analyseBasketGroup(
     commissionRate: leg.commissionRate,
     liquidity: leg.liquidity,
     volumeUsd: predictionVolumeUsd(leg),
+    effectivePrice: allInContractPrice(leg),
     observedAt: leg.observedAt,
     isDemo: leg.isDemo,
     eventUrl: leg.eventUrl ?? null,
@@ -1112,7 +1130,7 @@ function analyseBasketGroup(
   const liquidityOk = legs.every(
     (leg, i) => leg.liquidity === null || leg.liquidity >= arbLegs[i]!.stake,
   );
-  if (!liquidityOk && !config.engine.includeNonArbitrage) return null;
+  if (!liquidityOk && (config.engine.requireLiquidity || !config.engine.includeNonArbitrage)) return null;
 
   const event = eventsById.get(key.canonicalEventId);
   const skewSeconds = legTimeSkewSeconds(legs);

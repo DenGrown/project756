@@ -104,7 +104,11 @@ export default function ArbRow({ opp, delta, venueLabel, venueUrl, minVolumeUsd,
                 </span>
                 {leg.oddsType === 'contract_price' && (
                   <span className="leg-sub">
-                    {(leg.quote * 100).toFixed(2)}¢ за контракт · экв. коэффициент {(1 / leg.quote).toFixed(3)}
+                    {(leg.quote * 100).toFixed(2)}¢ за контракт
+                    {leg.effectivePrice !== null && Math.abs(leg.effectivePrice - leg.quote) > 0.000001 && (
+                      <> · {(leg.effectivePrice * 100).toFixed(2)}¢ с комиссией</>
+                    )}
+                    {' '}· экв. коэффициент {(1 / leg.quote).toFixed(3)}
                   </span>
                 )}
                 {leg.oddsType === 'contract_price' && (

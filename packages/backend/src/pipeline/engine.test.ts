@@ -354,6 +354,8 @@ function basketQuote(
     question?: string;
     /** Broad sport tag; esports keeps "(BO3)" as a match format. */
     sport?: string;
+    /** Size available at the quoted ask, in shares. */
+    liquidity?: number;
   } = {},
 ): OddsQuote {
   const declared = opts.declared ?? ['home', 'draw', 'away'];
@@ -371,6 +373,7 @@ function basketQuote(
     currency: 'USD',
     priceSide: 'ask',
     marketStatus: 'open',
+    ...(opts.liquidity === undefined ? {} : { liquidity: opts.liquidity }),
     metadata: {
       sport: opts.sport ?? 'soccer',
       startTime: opts.startTime ?? '2026-06-01T18:00:00.000Z',
@@ -717,7 +720,65 @@ describe('market scope: a BetBy series tournament never prices a single game', (
   });
 });
 
-describe('15. cross-venue fixture merging', () => {  it('merges two spellings of the same fixture into one event', () => {
+describe('pricing: all-in price and the depth behind it', () => {
+  const bookLeg = (role: 'home' | 'draw' | 'away', odds: number): OddsQuote => {
+    const raw: RawQuote = {
+      ...quote('bcgame', 'pricing-fixture', role, odds, { eventTitle: 'Alpha FC vs Beta United' }).raw,
+      metadata: {
+        sport: 'soccer',
+        startTime: '2026-06-01T18:00:00.000Z',
+        outcomes: ['home', 'draw', 'away'],
+        betbyMarketId: '1',
+      },
+    };
+    return normalizeQuote(raw, { observedAt: new Date() });
+  };
+
+  it('reports the fee-inclusive price on a contract leg', () => {
+    // 38c quoted + 0.05 * 0.38 * 0.62 = 39.18c, the number Polymarket calls
+    // "Avg. Price" on a fee-enabled sports market.
+    const result = analyse([
+      basketQuote('polymarket', 'Alpha FC vs Beta United', 'home', 0.38, {
+        feesEnabled: true,
+        volumeUsd: 50_000,
+      }),
+      bookLeg('draw', 6), bookLeg('away', 8),
+    ]);
+    expect(result.opportunities).toHaveLength(1);
+    const contract = result.opportunities[0]!.legs.find((leg) => leg.sourceId === 'polymarket')!;
+    expect(contract.effectivePrice).toBeCloseTo(0.3918, 4);
+    // The raw price stays raw - the project never rewrites a contract price.
+    expect(contract.contractPrice).toBeCloseTo(0.38, 6);
+  });
+
+  it('drops a pair whose quoted size cannot cover the budget', () => {
+    // A top ask with ten shares behind it is not a price for a $1000 stake.
+    const result = analyse([
+      basketQuote('polymarket', 'Alpha FC vs Beta United', 'home', 0.2, {
+        feesEnabled: true,
+        volumeUsd: 50_000,
+        liquidity: 10,
+      }),
+      bookLeg('draw', 6), bookLeg('away', 8),
+    ]);
+    expect(result.opportunities).toHaveLength(0);
+  });
+
+  it('keeps the same pair when the book is deep enough', () => {
+    const result = analyse([
+      basketQuote('polymarket', 'Alpha FC vs Beta United', 'home', 0.2, {
+        feesEnabled: true,
+        volumeUsd: 50_000,
+        liquidity: 100_000,
+      }),
+      bookLeg('draw', 6), bookLeg('away', 8),
+    ]);
+    expect(result.opportunities).toHaveLength(1);
+  });
+});
+
+describe('15. cross-venue fixture merging', () => {
+  it('merges two spellings of the same fixture into one event', () => {
     // "Torreense" vs "SC União Torreense" and "Sunderland" vs "Sunderland AFC"
     // are not exact matches; the fuzzy pass must still fuse them.
     const matching = matchEvents([

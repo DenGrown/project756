@@ -29,6 +29,7 @@ function leg(
     commissionRate: 0,
     liquidity: 10_000,
     volumeUsd: null,
+    effectivePrice: null,
     observedAt: '2026-10-21T19:40:00.000Z',
     isDemo: false,
     eventUrl,

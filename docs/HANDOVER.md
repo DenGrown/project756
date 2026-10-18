@@ -35,7 +35,14 @@
 - **BC.Game / Roobet / Duel / Riobet** — BetBy: читаются JSON-ответы самой страницы
   (`/api/v3/descriptions/...`, `/api/v4/prematch/...`), live игнорируется.
   Профили `data/profiles/<venue>-en`, язык проверяется (`lang=en`).
-- **Gamdom** — включён в конфиг, но площадка отдаёт Maintenance; воркер живёт, снапшот пустой.
+- **Gamdom** — убран из `ENABLED_SOURCES`. Причина не «обслуживание», а смена движка:
+  в бандле Gamdom выбор книги такой — BetBy включается только при
+  `betbyIntegration && !onebittechIntegration`. У нас побеждает `onebittech`, поэтому
+  книга отдаётся отдельным Nuxt-приложением `sb.gamdom.onebittech.com` со своим API
+  (`api.gamdom.onebittech.com/api/vaix/...`, `/api/partidos`). BetBy-перехват там не
+  находит ничего, и DOM-разбор BetBy тоже. Вернуть площадку можно, только если
+  Gamdom снова включит BetBy, либо написав отдельный адаптер под их платформу
+  (это уже не «чтение страницы BetBy», а новая работа).
 - **Pinnacle / VBet** — не подключены (по требованию пользователя).
 
 ### Расчёт
@@ -138,7 +145,8 @@ UI: `http://127.0.0.1:5173`.
    Прокси задаётся только через env, в коде ничего менять не нужно:
    `KALSHI_PROXY_URL`, `POLYMARKET_PROXY_URL`, `HTTP_PROXY_URL`,
    `SCRAPE_PROXY_<VENUE>`, `SCRAPE_PROXY_URL`, `BROWSER_PROXY_URL`.
-3. **Gamdom** — Maintenance. Код готов, включать дополнительно не нужно.
+3. **Gamdom** — не BetBy: своя платформа `sb.gamdom.onebittech.com`, BetBy-перехват
+   там бессилен. Возвращать только отдельным адаптером под их API, если понадобится.
 4. **Riobet** — часть exit-IP получает `restricted-country`. С WARP работает;
    альтернатива — `SCRAPE_PROXY_RIOBET`.
 5. **Duel.com** — раньше отваливался на повторных циклах из-за кэша Chromium.

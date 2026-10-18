@@ -12,7 +12,7 @@ Verified live on this machine while building. No invented endpoints.
 | BC.Game | Headed browser session; parse the page's BetBy responses | Yes on this network: 6149 quotes in `scrapeVenue` |
 | Duel.com | Headed browser session; parse the page's BetBy responses | Yes on this network: 6397 quotes in `scrapeVenue` |
 | Roobet | Headed browser session; parse the page's BetBy responses | Yes on this network: 5870 quotes in `scrapeVenue` |
-| Gamdom | Browser session | No — site currently returns Maintenance (503) |
+| Gamdom | Browser session | No — the sportsbook is no longer BetBy (own `onebittech` platform) |
 | Pinnacle | — | Not connected (you confirmed it does not work) |
 | VBet | — | Not connected (you confirmed it does not work) |
 
@@ -108,8 +108,16 @@ Observed directly with `npx tsx src/session/explore.ts <venue>`:
   the scraper now continues in this case.
 - **Roobet** — a fresh profile sometimes takes a second navigation to load the
   sports iframe. 5870 quotes across 2244 events after initialization.
-- **Gamdom** — currently responds with the Maintenance page (HTTP 503); no
-  odds can be collected until the site serves its sportsbook again.
+- **Gamdom** — *updated 18.10.2026:* the site no longer serves a BetBy book here.
+  `gamdom.com/sports` embeds `https://sb.gamdom.onebittech.com` (a separate Nuxt
+  app) and the book data comes from `api.gamdom.onebittech.com/api/vaix/...` and
+  `/api/partidos`. The bundle decides which engine to use:
+  `betbyIntegration && !onebittechIntegration` — for this session onebittech
+  wins, so there is no BetBy JSON to intercept and no BetBy DOM to harvest.
+  Their own route names are `e_sport/109` and `ehorse-racing-315` (not the BetBy
+  `counter-strike-109`). Gamdom is therefore out of `ENABLED_SOURCES`; it would
+  need a dedicated adapter for that platform. The earlier Maintenance page is
+  gone — the current failure is a different engine, not an outage.
 
 Connectivity and restrictions vary by network and can change. Older captures
 for Duel, BC.Game and Roobet showed `chrome-error://chromewebdata/` with zero

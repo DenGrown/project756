@@ -19,7 +19,7 @@ The system states this plainly rather than filling the gap with invented data.
 | **Kalshi** | **implemented, unreachable here** | Written against the official OpenAPI. Every documented endpoint answers HTTP 403 from this host. Reported as `degraded`. |
 | Pinnacle | disconnected | API exists but is restricted to approved partners; no public signup. |
 | BC.Game | disconnected | No public odds API for third parties. |
-| Gamdom | disconnected | No public odds API. |
+| Gamdom | disconnected | Sportsbook is not the BetBy engine any more (its own `sb.gamdom.onebittech.com` platform), so nothing to read; removed from the enabled set. |
 | Riobet | disconnected | No public odds API. |
 | Duel.com | disconnected | No public odds API. |
 | Roobet | disconnected | No public odds API. |

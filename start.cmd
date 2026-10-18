@@ -10,7 +10,11 @@ REM  Russian explanation of every switch: docs\RUN.md
 REM ==================================================================
 
 REM Venues to collect. Remove the ones you do not want.
-set "ENABLED_SOURCES=polymarket,kalshi,duel,bcgame,roobet,riobet,gamdom"
+REM gamdom is deliberately absent: its sportsbook is no longer the BetBy engine
+REM we intercept, so the collector finds nothing there (verified 18.10.2026 -
+REM the book is served by sb.gamdom.onebittech.com, a separate platform). Add it
+REM back only if Gamdom switches its betbyIntegration feature flag on again.
+set "ENABLED_SOURCES=polymarket,kalshi,duel,bcgame,roobet,riobet"
 
 REM Kalshi is reachable only from a non-RU exit; this is the working proxy.
 set "KALSHI_PROXY_URL=http://45.65.224.74:999"

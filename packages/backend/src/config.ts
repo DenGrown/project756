@@ -170,22 +170,6 @@ export const config = {
     /** Below this the HTTP read is treated as broken and the browser takes over. */
     httpMinQuotes: num('BETBY_HTTP_MIN_QUOTES', 200),
   },
-
-  /**
-   * Where orders can actually be placed from this machine.
-   *
-   * Polymarket answers "Restricted region" and Kalshi requires US residency, so
-   * both are read-only here: their prices are public market data, but a leg on
-   * them cannot be executed from Russia. Such legs are still shown (the
-   * comparison is real), marked as non-executable, and kept out of Telegram by
-   * default. Clear the list once an account in a permitted region exists.
-   */
-  execution: {
-    blockedSources: str('EXECUTION_BLOCKED_SOURCES', 'polymarket,kalshi')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean),
-  },
 } as const;
 
 export type Config = typeof config;

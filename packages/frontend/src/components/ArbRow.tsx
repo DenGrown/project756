@@ -98,14 +98,6 @@ export default function ArbRow({ opp, delta, venueLabel, venueUrl, minVolumeUsd,
                   <span className={`leg-rules ${rulesConfirmed ? 'ok' : 'warn'}`}>
                     {rulesConfirmed ? 'Правила подтверждены' : 'Правила не подтверждены'}
                   </span>
-                  {leg.executionBlocked && (
-                    <span
-                      className="leg-blocked"
-                      title="Площадка не принимает ставки из вашего региона: цену читать можно, ордер разместить нельзя"
-                    >
-                      ⛔ регион
-                    </span>
-                  )}
                 </div>
                 <span className="leg-outcome">
                   {leg.outcomeLabel}{isContract && <span className="side">{leg.side.toUpperCase()}</span>}
@@ -169,11 +161,6 @@ export default function ArbRow({ opp, delta, venueLabel, venueUrl, minVolumeUsd,
           {opp.isPreliminary ? 'До проверки комиссий' : `Net ${opp.netRoiPercent?.toFixed(2) ?? '—'}%`}
         </div>
         {opp.hasTimeSkew && <span className="meta-line warn">рассинхрон времени</span>}
-        {opp.executable === false && (
-          <span className="meta-line warn" title="Одна из площадок не принимает ставки из вашего региона">
-            ⛔ неисполнимо из региона
-          </span>
-        )}
         <span className="spacer" />
         <button className="btn calc" onClick={onToggle}>
           {open ? 'Скрыть расчёт' : 'Расчёт'}

@@ -22,11 +22,6 @@ export interface TelegramConfig {
   minRoiPercent: number;
   /** Do not repeat the same opportunity more often than this. */
   resendMinutes: number;
-  /**
-   * Alert even when a leg cannot be placed from this region. Off by default: an
-   * unexecutable comparison is informative, not an actionable trade.
-   */
-  alertNonExecutable: boolean;
 }
 
 /** How far the ROI must move before a stale opportunity is worth re-sending. */
@@ -65,7 +60,6 @@ export function loadTelegramConfig(env: NodeJS.ProcessEnv = process.env): Telegr
     chatId,
     minRoiPercent: envNum(env, 'TELEGRAM_MIN_ROI_PERCENT', 6),
     resendMinutes: envNum(env, 'TELEGRAM_RESEND_MINUTES', 30),
-    alertNonExecutable: envBool(env, 'TELEGRAM_ALERT_NON_EXECUTABLE', false),
   };
 }
 
@@ -95,8 +89,6 @@ export function selectAlerts(
   for (const opportunity of opportunities) {
     const roi = alertRoi(opportunity);
     if (!Number.isFinite(roi) || roi < cfg.minRoiPercent) continue;
-    // A leg that cannot be placed here makes the whole row unactionable.
-    if (!cfg.alertNonExecutable && !opportunity.executable) continue;
 
     const previous = sent.get(opportunity.id);
     if (previous) {
@@ -195,10 +187,6 @@ export function formatOpportunity(
 
   if (o.isPreliminary || o.validationStatus !== 'validated') {
     lines.push('⚠ правила расчёта не подтверждены — проверьте перед ставкой');
-  }
-  if (!o.executable) {
-    const blocked = [...new Set(o.legs.filter((l) => l.executionBlocked).map((l) => venueName(l.sourceId)))];
-    lines.push(`⛔ не исполняется из этого региона: ${blocked.join(', ')}`);
   }
 
   return lines.join('\n');

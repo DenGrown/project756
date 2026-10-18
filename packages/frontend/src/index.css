@@ -590,12 +590,6 @@ a.leg-src:hover { border-color: var(--blue); color: #8fbaff; }
 }
 .leg-rules.warn { color: var(--amber); }
 .leg-rules.ok { color: var(--green-dim); }
-/* A venue that cannot be traded from this region. */
-.leg-blocked {
-  font-size: 9px; letter-spacing: 0.4px; text-transform: uppercase;
-  color: var(--amber); border: 1px solid currentColor; border-radius: 3px;
-  padding: 0 4px; white-space: nowrap;
-}
 .leg-sub {
   font-size: 10px; color: var(--text-faint);
   font-family: var(--mono); line-height: 1.3;

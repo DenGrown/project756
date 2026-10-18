@@ -41,8 +41,6 @@ No `.env` file is required; the defaults are safe. Copy `.env.example` to
 | `SCRAPE_LIVE_<VENUE>` | per venue | Enable/disable live for one venue (Duel is `false` by default). A venue's prematch page also ships in-play prices, but those are dropped from the prematch snapshot — live comes only from live workers. |
 | `MIXED_MAX_PLAUSIBLE_ROI_PERCENT` | `5` | Above this ROI a mixed bookmaker/contract basket is reported with a warning. |
 | `STRICT_MIXED_CEILING` | `false` | `true` hides such baskets until the fixture is confirmed by hand. |
-| `EXECUTION_BLOCKED_SOURCES` | `polymarket,kalshi` | Venues whose orders cannot be placed from here. Their legs are still shown, marked "⛔ регион", and keep the row out of Telegram by default. |
-| `TELEGRAM_ALERT_NON_EXECUTABLE` | `false` | `true` also alerts on rows with a region-blocked leg. |
 | `MIN_PREDICTION_MARKET_VOLUME_USD` | `200` | Traded volume (USD) of the prediction MARKET itself — not the event — required before a contract leg is trusted. `500` is the stricter setting. |
 | `REQUIRE_PREDICTION_VOLUME` | `true` | Mandatory gate: a contract leg with no published volume, or below the floor, drops the whole comparison. |
 | `REQUIRE_SINGLE_MATCH_SCOPE` | `true` | Mandatory gate: a leg whose own wording describes a series, aggregate or season market (`best of 7 games`, `series winner`, `total games played`) drops the comparison — such a price is not one match. |

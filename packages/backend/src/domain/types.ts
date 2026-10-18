@@ -216,12 +216,6 @@ export interface ArbitrageLeg {
    * prediction markets whose volume is unknown.
    */
   volumeUsd: number | null;
-  /**
-   * True when this venue cannot be traded from here (for example Polymarket's
-   * "Restricted region"). The price is still public and comparable, but the
-   * order could not be placed, so the row is informative rather than actionable.
-   */
-  executionBlocked: boolean;
   observedAt: string;
   isDemo: boolean;
   /** Clickable deep link to this leg's event on the venue. */
@@ -259,12 +253,6 @@ export interface ArbitrageOpportunity {
   isPreliminary: boolean;
   /** True when any leg is an in-play price. */
   isLive: boolean;
-  /**
-   * False when at least one leg cannot be placed from this region (see
-   * `EXECUTION_BLOCKED_SOURCES`). The arithmetic is still valid, but the row is
-   * a comparison, not a trade you can actually make.
-   */
-  executable: boolean;
 
   currency: string;
   budgetUsed: number;

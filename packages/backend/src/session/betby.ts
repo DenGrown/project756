@@ -51,7 +51,14 @@ export interface BetbyEvent {
   /** Unix seconds as reported by the engine. */
   scheduled: number | null;
   categoryId: string | null;
+  /**
+   * Route segments for the deep link. The sportsbook addresses an event as
+   * `/<sport>/<category>/<tournament>/<event-slug>-<event-id>`; the category is
+   * the country for national leagues and the game for esports.
+   */
+  categorySlug: string | null;
   tournamentId: string | null;
+  tournamentSlug: string | null;
   /**
    * Tournament name from the payload's `tournaments` map. It carries the
    * wording that tells a single game from a series: BetBy puts a whole series
@@ -149,11 +156,22 @@ export function parsePrematchChunk(raw: unknown): BetbyEvent[] {
 
   // tournament id -> name; the only place a series market says so.
   const tournamentNames = new Map<string, string>();
+  // tournament/category id -> route slug, for the deep link to the event page.
+  const tournamentSlugs = new Map<string, string>();
+  const categorySlugs = new Map<string, string>();
   const tournaments = root ? asRecord(root.tournaments) : null;
   if (tournaments) {
     for (const [id, value] of Object.entries(tournaments)) {
       const t = asRecord(value);
       if (t && typeof t.name === 'string' && t.name.trim() !== '') tournamentNames.set(id, t.name);
+      if (t && typeof t.slug === 'string' && t.slug.trim() !== '') tournamentSlugs.set(id, t.slug);
+    }
+  }
+  const categories = root ? asRecord(root.categories) : null;
+  if (categories) {
+    for (const [id, value] of Object.entries(categories)) {
+      const c = asRecord(value);
+      if (c && typeof c.slug === 'string' && c.slug.trim() !== '') categorySlugs.set(id, c.slug);
     }
   }
 
@@ -182,8 +200,10 @@ export function parsePrematchChunk(raw: unknown): BetbyEvent[] {
       competitors,
       scheduled,
       categoryId: str(desc.category),
+      categorySlug: desc.category !== undefined ? categorySlugs.get(String(desc.category)) ?? null : null,
       tournamentId,
       tournamentName: tournamentId ? tournamentNames.get(tournamentId) ?? null : null,
+      tournamentSlug: tournamentId ? tournamentSlugs.get(tournamentId) ?? null : null,
       markets: parseMarketBook(e.markets),
     });
   }
@@ -205,6 +225,8 @@ export function parsePrematch(chunks: unknown[]): BetbyEvent[] {
       }
       if (!existing.slug && event.slug) existing.slug = event.slug;
       if (!existing.tournamentName && event.tournamentName) existing.tournamentName = event.tournamentName;
+      if (!existing.tournamentSlug && event.tournamentSlug) existing.tournamentSlug = event.tournamentSlug;
+      if (!existing.categorySlug && event.categorySlug) existing.categorySlug = event.categorySlug;
       for (const [marketId, specs] of Object.entries(event.markets)) {
         existing.markets[marketId] = { ...existing.markets[marketId], ...specs };
       }
@@ -313,10 +335,12 @@ const BETBY_SPORTSBOOK_URLS: Partial<Record<SourceId, string>> = {
 /**
  * Build a clickable deep link to the event's sportsbook page.
  *
- * BetBy accepts the internal route through the `bt-path` query parameter:
- *   /<sport-slug>/<event-slug>-<event-id>
- * When the capture has no slug we still return the brand's sportsbook root, so
- * the UI always has a valid link rather than a half-guessed URL.
+ * The sportsbook addresses an event as
+ *   /<sport>/<category>/<tournament>/<event-slug>-<event-id>
+ * e.g. https://bc.game/sports/ice-hockey/switzerland/national-league/zsc-lions-zurich-hc-davos-2723332156599439385
+ * The older `?bt-path=/{sport}/{slug}-{id}` shortcut only carries half of that
+ * route and lands on a dead page for anything but the simplest cases (reported
+ * for ice hockey), so the full path is used whenever the slugs are known.
  */
 export function buildBetbyEventUrl(
   sourceId: SourceId,
@@ -327,6 +351,13 @@ export function buildBetbyEventUrl(
   const slug = event.slug?.trim();
   const sport = sportSlug.trim();
   if (!slug || !sport) return base;
+  const category = event.categorySlug?.trim();
+  const tournament = event.tournamentSlug?.trim();
+  if (category && tournament) {
+    return `${base}/${sport}/${category}/${tournament}/${slug}-${event.id}`;
+  }
+  // A capture that lost the slugs still gets a link; the short form is weaker
+  // but better than the sportsbook root.
   return `${base}?bt-path=${encodeURIComponent(`/${sport}/${slug}-${event.id}`)}`;
 }
 

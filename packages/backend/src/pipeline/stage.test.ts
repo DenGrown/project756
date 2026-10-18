@@ -102,10 +102,17 @@ describe('deep links', () => {
   });
 
   it('builds a BetBy deep link from the sport and event slug', () => {
-    const event = { id: '42', slug: 'alpha-beta' } as Parameters<typeof buildBetbyEventUrl>[2];
-    const url = buildBetbyEventUrl('roobet', 'soccer', event);
-    expect(url.startsWith('https://roobet.com/en/sports?bt-path=')).toBe(true);
-    expect(decodeURIComponent(url.split('bt-path=')[1]!)).toBe('/soccer/alpha-beta-42');
+    const event = {
+      id: '42',
+      slug: 'alpha-beta',
+      categorySlug: 'switzerland',
+      tournamentSlug: 'national-league',
+    } as Parameters<typeof buildBetbyEventUrl>[2];
+    expect(buildBetbyEventUrl('bcgame', 'ice-hockey', event))
+      .toBe('https://bc.game/sports/ice-hockey/switzerland/national-league/alpha-beta-42');
+    // A capture without the route slugs still gets a usable link.
+    const short = buildBetbyEventUrl('roobet', 'soccer', { id: '42', slug: 'alpha-beta' } as typeof event);
+    expect(decodeURIComponent(short.split('bt-path=')[1]!)).toBe('/soccer/alpha-beta-42');
     expect(buildBetbyEventUrl('duel', 'soccer', { id: '42', slug: null } as typeof event))
       .toBe('https://duel.com/sports');
   });
@@ -126,20 +133,25 @@ describe('deep links', () => {
             slug: 'alpha-beta',
             scheduled: 1792140000,
             sport: '1',
+            category: 'c1',
+            tournament: 't1',
             competitors: [{ name: 'Alpha' }, { name: 'Beta' }],
           },
           markets: { '1': { '': { '1': { k: '2.0' }, '2': { k: '3.0' }, '3': { k: '4.0' } } } },
         },
       },
+      categories: { c1: { slug: 'switzerland' } },
+      tournaments: { t1: { name: 'National League', slug: 'national-league' } },
     });
     const quotes = eventsToQuotes([event!], descriptions, {
       sourceId: 'bcgame',
       currency: 'USD',
       commissionRate: 0,
-      sportSlugs: { '1': 'soccer' },
+      sportSlugs: { '1': 'ice-hockey' },
     });
     expect(quotes).toHaveLength(3);
-    expect(quotes[0]!.eventUrl).toContain('bc.game/sports?bt-path=');
+    expect(quotes[0]!.eventUrl)
+      .toBe('https://bc.game/sports/ice-hockey/switzerland/national-league/alpha-beta-e1');
   });
 });
 

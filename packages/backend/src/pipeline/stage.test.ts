@@ -101,18 +101,22 @@ describe('deep links', () => {
     expect(q.eventUrl).toBe('https://example.test/bcgame');
   });
 
-  it('builds a BetBy deep link from the sport and event slug', () => {
+  it('builds a BetBy deep link in the style each brand actually uses', () => {
     const event = {
       id: '42',
       slug: 'alpha-beta',
       categorySlug: 'switzerland',
       tournamentSlug: 'national-league',
     } as Parameters<typeof buildBetbyEventUrl>[2];
+    // BC.Game routes by path...
     expect(buildBetbyEventUrl('bcgame', 'ice-hockey', event))
       .toBe('https://bc.game/sports/ice-hockey/switzerland/national-league/alpha-beta-42');
-    // A capture without the route slugs still gets a usable link.
-    const short = buildBetbyEventUrl('roobet', 'soccer', { id: '42', slug: 'alpha-beta' } as typeof event);
-    expect(decodeURIComponent(short.split('bt-path=')[1]!)).toBe('/soccer/alpha-beta-42');
+    // ...Duel only through bt-path, and with LITERAL slashes (%2F breaks it).
+    expect(buildBetbyEventUrl('duel', 'counter-strike', event))
+      .toBe('https://duel.com/sports?bt-path=/counter-strike/switzerland/national-league/alpha-beta-42');
+    // A capture missing a route segment gets the book root, not a wrong page.
+    expect(buildBetbyEventUrl('duel', 'soccer', { id: '42', slug: 'alpha-beta' } as typeof event))
+      .toBe('https://duel.com/sports');
     expect(buildBetbyEventUrl('duel', 'soccer', { id: '42', slug: null } as typeof event))
       .toBe('https://duel.com/sports');
   });

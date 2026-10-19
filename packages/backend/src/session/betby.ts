@@ -385,14 +385,35 @@ const BETBY_SPORTSBOOK_URLS: Partial<Record<SourceId, string>> = {
 };
 
 /**
+ * How each brand's router takes a deep link, verified per brand on the live
+ * site - they are NOT interchangeable:
+ *
+ *   path    - the route is the path itself: bc.game/sports/ice-hockey/...
+ *   bt-path - the route travels in `?bt-path=` with LITERAL slashes:
+ *             duel.com/sports?bt-path=/counter-strike/counter-strike-2/...
+ *
+ * Reported from the live links: on Duel the plain path does not open the event
+ * and the percent-encoded `bt-path` does not either; on BC.Game the plain path
+ * does. Encoding is the trap: `%2F` breaks the router, so the query form is
+ * built with raw slashes.
+ */
+const BETBY_LINK_STYLE: Partial<Record<SourceId, 'path' | 'bt-path'>> = {
+  bcgame: 'path',
+  roobet: 'path',
+  riobet: 'path',
+  duel: 'bt-path',
+  gamdom: 'path',
+};
+
+/**
  * Build a clickable deep link to the event's sportsbook page.
  *
- * The sportsbook addresses an event as
- *   /<sport>/<category>/<tournament>/<event-slug>-<event-id>
- * e.g. https://bc.game/sports/ice-hockey/switzerland/national-league/zsc-lions-zurich-hc-davos-2723332156599439385
- * The older `?bt-path=/{sport}/{slug}-{id}` shortcut only carries half of that
- * route and lands on a dead page for anything but the simplest cases (reported
- * for ice hockey), so the full path is used whenever the slugs are known.
+ * The route is `/<sport>/<category>/<tournament>/<event-slug>-<event-id>`, e.g.
+ * https://bc.game/sports/ice-hockey/switzerland/national-league/zsc-lions-zurich-hc-davos-2723332156599439385
+ * Some brands read it from the path, others only from the `?bt-path=` query
+ * parameter with literal slashes - see BETBY_LINK_STYLE. A capture that lost a
+ * route segment returns the sportsbook root rather than a half-guessed URL:
+ * a link that opens the wrong page is worse than a link that opens the book.
  */
 export function buildBetbyEventUrl(
   sourceId: SourceId,
@@ -405,12 +426,11 @@ export function buildBetbyEventUrl(
   if (!slug || !sport) return base;
   const category = event.categorySlug?.trim();
   const tournament = event.tournamentSlug?.trim();
-  if (category && tournament) {
-    return `${base}/${sport}/${category}/${tournament}/${slug}-${event.id}`;
-  }
-  // A capture that lost the slugs still gets a link; the short form is weaker
-  // but better than the sportsbook root.
-  return `${base}?bt-path=${encodeURIComponent(`/${sport}/${slug}-${event.id}`)}`;
+  if (!category || !tournament) return base;
+  const route = `/${sport}/${category}/${tournament}/${slug}-${event.id}`;
+  return (BETBY_LINK_STYLE[sourceId] ?? 'path') === 'bt-path'
+    ? `${base}?bt-path=${route}`
+    : `${base}${route}`;
 }
 
 /** Turn parsed events into raw quotes, one per available match-winner outcome. */

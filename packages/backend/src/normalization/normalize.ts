@@ -354,6 +354,48 @@ export function isSessionSource(sourceId: SourceId): boolean {
   return SESSION_SOURCES.has(sourceId);
 }
 
+/**
+ * Flip a quote's home/away roles.
+ *
+ * Used when a venue writes the fixture in the opposite team order to the
+ * canonical event: its "home" is the canonical away side. The draw is
+ * orientation-free, so it never moves. Everything downstream (basket roles,
+ * group keys, the distinct-team guard) then sees canonical roles.
+ */
+export function swapHomeAway(quote: OddsQuote): OddsQuote {
+  const flip = (role: string): string => {
+    const lower = role.trim().toLowerCase();
+    if (lower === 'home' || lower === '1' || lower === 'h' || lower === 'team 1' || lower === 'homewin') return 'away';
+    if (lower === 'away' || lower === '2' || lower === 'a' || lower === 'team 2' || lower === 'awaywin') return 'home';
+    return role;
+  };
+  const metadataRole = quote.raw.metadata?.role;
+  /*
+   * A bookmaker's decimal quote carries `side` as the YES/NO view of its role
+   * (away is published as "no"), so it moves with the role. A contract quote's
+   * side is the YES token of its own market and must never be touched.
+   */
+  const swapSide = quote.raw.oddsType !== 'contract_price'
+    && (quote.side === 'yes' || quote.side === 'no');
+  const side = swapSide ? (quote.side === 'yes' ? 'no' : 'yes') : quote.side;
+  return {
+    ...quote,
+    side,
+    outcomeLabel: flip(quote.outcomeLabel),
+    declaredOutcomes: quote.declaredOutcomes.map(flip),
+    raw: {
+      ...quote.raw,
+      side,
+      metadata: quote.raw.metadata
+        ? {
+            ...quote.raw.metadata,
+            role: typeof metadataRole === 'string' ? flip(metadataRole) : metadataRole,
+          }
+        : quote.raw.metadata,
+    },
+  };
+}
+
 const SESSION_SOURCES = new Set<SourceId>(['riobet', 'duel', 'bcgame', 'roobet', 'gamdom']);
 
 /** Classify a market from its title. Returns 'unsupported' when unclear. */

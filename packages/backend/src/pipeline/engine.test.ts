@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { runEngine } from '../engine/arbitrage.js';
 import { config } from '../config.js';
-import { normalizeQuote, classifyMarket, canonicalName, splitParticipants } from '../normalization/normalize.js';
+import { normalizeQuote, swapHomeAway, classifyMarket, canonicalName, splitParticipants } from '../normalization/normalize.js';
 import { matchEvents } from '../matching/eventMatcher.js';
 import type { OddsQuote, RawQuote, SourceId } from '../domain/types.js';
 
@@ -11,7 +11,7 @@ function quote(
   externalEventId: string,
   outcome: string,
   odds: number,
-  opts: { eventTitle?: string; commissionRate?: number; ageMs?: number; startTime?: string } = {},
+  opts: { eventTitle?: string; commissionRate?: number; ageMs?: number; startTime?: string; competitorName?: string } = {},
 ): OddsQuote {
   const raw: RawQuote = {
     sourceId,
@@ -32,6 +32,7 @@ function quote(
       startTime: opts.startTime ?? '2026-06-01T18:00:00.000Z',
       // A real 1X2 declares all three outcomes on every one of its quotes.
       outcomes: ['home', 'draw', 'away'],
+      ...(opts.competitorName ? { competitorName: opts.competitorName } : {}),
     },
   };
   const now = new Date();
@@ -70,9 +71,13 @@ function contractQuote(
 /** Run the full normalize -> match -> engine path. */
 function analyse(quotes: OddsQuote[], reachable: SourceId[] = []) {
   const matching = matchEvents(quotes);
-  for (const q of quotes) {
+  for (let i = 0; i < quotes.length; i += 1) {
+    const q = quotes[i]!;
     const id = matching.assignment.get(q.id);
     if (id) q.canonicalEventId = id;
+    // Mirrors the pipeline: a venue that lists the teams in reverse order has
+    // its home/away roles swapped before the engine pairs it.
+    if (matching.reversedQuoteIds.has(q.id)) quotes[i] = swapHomeAway(q);
   }
   return runEngine({
     quotes,
@@ -831,12 +836,58 @@ describe('15. cross-venue fixture merging', () => {
     expect(new Set(matching.assignment.values()).size).toBe(2);
   });
 
-  it('does not merge reversed home and away without remapping outcomes', () => {
+  it('merges a reversed home/away pair and flags the roles that must swap', () => {
+    /*
+     * Venues disagree on home/away order ("Rising Bees vs G2 HEL" against
+     * "G2 HEL vs Rising Bees"). The fixture is the same, so it must merge; the
+     * venue that wrote it in reverse has its roles swapped by the pipeline.
+     */
     const matching = matchEvents([
       quote('bcgame', 'fixture-a', 'Home', 2, { eventTitle: 'Зенит - Спартак' }),
       quote('roobet', 'fixture-b', 'Home', 2, { eventTitle: 'Спартак - Зенит' }),
     ]);
+    expect(matching.events).toHaveLength(1);
+    expect([...matching.reversedQuoteIds]).toHaveLength(1);
+    expect(matching.events[0]!.matchReason).toContain('opposite order');
+  });
+
+  it('keeps reversed home and away apart with no kickoff to anchor them', () => {
+    // Same two names, opposite order, no start time: nothing proves that these
+    // are one fixture rather than two meetings, so they stay separate.
+    const matching = matchEvents([
+      quote('bcgame', 'fixture-a', 'Home', 2, { eventTitle: 'Зенит - Спартак', startTime: '' }),
+      quote('roobet', 'fixture-b', 'Home', 2, { eventTitle: 'Спартак - Зенит', startTime: '' }),
+    ]);
     expect(matching.events).toHaveLength(2);
+    expect(matching.reversedQuoteIds.size).toBe(0);
+  });
+
+  it('pairs a reversed venue after swapping its roles, and refuses it otherwise', () => {
+    /*
+     * Zenit hosts Spartak on bcgame; roobet writes the same fixture as
+     * "Spartak - Zenit", so roobet's home is the canonical away side. The best
+     * price for the away role comes from the reversed venue (4.40 against
+     * 4.20), which is exactly the case a naive label pairing gets wrong.
+     */
+    const book = (sourceId: SourceId, eventId: string, title: string, reverse: boolean) => [
+      quote(sourceId, eventId, 'Home', reverse ? 4.4 : 2.1, { eventTitle: title, competitorName: reverse ? 'Spartak' : 'Zenit' }),
+      quote(sourceId, eventId, 'Draw', reverse ? 3.5 : 3.6, { eventTitle: title }),
+      quote(sourceId, eventId, 'Away', reverse ? 2.0 : 4.2, { eventTitle: title, competitorName: reverse ? 'Zenit' : 'Spartak' }),
+    ];
+
+    const result = analyse([
+      ...book('bcgame', 'zen-spar', 'Zenit - Spartak', false),
+      ...book('roobet', 'spar-zen', 'Spartak - Zenit', true),
+    ]);
+
+    expect(result.opportunities).toHaveLength(1);
+    const opp = result.opportunities[0]!;
+    expect(new Set(opp.legs.map((leg) => leg.sourceId)).size).toBe(2);
+    // 1/2.10 + 1/3.60 + 1/4.40 => +1.91%, and the away leg is the reversed book.
+    expect(opp.netRoiPercent).toBeCloseTo(1.91, 1);
+    const away = opp.legs.find((leg) => leg.outcomeLabel.toLowerCase() === 'away');
+    expect(away?.sourceId).toBe('roobet');
+    expect(away?.decimalOdds).toBeCloseTo(4.4, 5);
   });
 });
 

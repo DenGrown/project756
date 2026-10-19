@@ -7,7 +7,7 @@ import type {
   SourceHealth,
   SourceId,
 } from './domain/types.js';
-import { normalizeQuote } from './normalization/normalize.js';
+import { normalizeQuote, swapHomeAway } from './normalization/normalize.js';
 import { eligibleSportQuote } from './normalization/sports.js';
 import { loadMatchReviews, matchEvents, type MatchReviewDecision } from './matching/eventMatcher.js';
 import { runEngine } from './engine/arbitrage.js';
@@ -380,9 +380,17 @@ export class Pipeline {
 
       // Match events, applying durable human review decisions.
       const matching = matchEvents(quotes, await loadMatchReviews());
-      for (const quote of quotes) {
+      for (let i = 0; i < quotes.length; i += 1) {
+        const quote = quotes[i]!;
         const eventId = matching.assignment.get(quote.id);
         if (eventId) quote.canonicalEventId = eventId;
+        /*
+         * A venue that lists the two teams in the opposite order publishes its
+         * home/away roles relative to its own title. Swapping them here means
+         * the whole engine keeps working in canonical roles, instead of pairing
+         * the same team on both legs of a basket.
+         */
+        if (matching.reversedQuoteIds.has(quote.id)) quotes[i] = swapHomeAway(quote);
       }
       metrics.inc('eventsMatched', matching.events.length);
       mark('match');

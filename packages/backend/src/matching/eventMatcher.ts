@@ -34,6 +34,12 @@ export interface MatchResult {
   events: CanonicalEvent[];
   /** Quote id -> canonical event id. */
   assignment: Map<string, string>;
+  /**
+   * Quotes whose venue lists the two teams in the opposite order to the
+   * canonical event. Their home/away roles must be swapped before the engine
+   * pairs them, or the same team would be covered twice.
+   */
+  reversedQuoteIds: Set<string>;
   needsReview: number;
 }
 
@@ -178,6 +184,7 @@ export function matchEvents(
   }
 
   const assignment = new Map<string, string>();
+  const reversedQuoteIds = new Set<string>();
   const events: CanonicalEvent[] = [];
   let needsReview = 0;
   const nowIso = new Date().toISOString();
@@ -274,6 +281,20 @@ export function matchEvents(
     const id = stableId('evt', merged.key);
     const sourceCount = merged.refs.size;
 
+    /*
+     * A member can list the same two teams in the opposite order ("G2 HEL vs
+     * Rising Bees" against "Vitality Rising Bees vs G2 HEL"). The engine can
+     * pair such a venue safely because every leg carries the real team name,
+     * but only after its home/away roles are swapped to the canonical order;
+     * the swap is recorded here and applied by the pipeline.
+     */
+    let reversedMembers = 0;
+    for (const member of members) {
+      if (!listsTeamsReversed(member.participants, merged.participants)) continue;
+      reversedMembers += 1;
+      for (const quote of member.quotes) reversedQuoteIds.add(quote.id);
+    }
+
     // A cluster is "fuzzy" when any two of its members matched on less than an
     // exact name (e.g. "Salzburg" vs "Red Bull Salzburg"). Such a match is
     // plausible but never auto-accepted.
@@ -310,6 +331,9 @@ export function matchEvents(
     }
     if (members.length > 1) {
       reason += `; merged ${members.length} participant spellings`;
+    }
+    if (reversedMembers > 0) {
+      reason += `; ${reversedMembers} venue(s) list the teams in the opposite order`;
     }
     if (isFuzzy) {
       // A single-token match ("Salzburg" vs "Red Bull Salzburg") is plausible
@@ -362,7 +386,7 @@ export function matchEvents(
     for (const quote of merged.quotes) assignment.set(quote.id, id);
   }
 
-  return { events, assignment, needsReview };
+  return { events, assignment, reversedQuoteIds, needsReview };
 }
 
 /**
@@ -378,19 +402,49 @@ function eventPairSimilarity(a: Candidate, b: Candidate): number {
     nameMatchScore(a.participants[0]!, b.participants[0]!),
     nameMatchScore(a.participants[1]!, b.participants[1]!),
   );
-  // Never merge reversed home/away roles until the engine can remap every
-  // quote's outcome role relative to the canonical event.
-  if (direct < MERGE_MIN_SIMILARITY) return 0;
+  const reversed = Math.min(
+    nameMatchScore(a.participants[0]!, b.participants[1]!),
+    nameMatchScore(a.participants[1]!, b.participants[0]!),
+  );
+
+  /*
+   * Venues disagree on home/away order for the same fixture ("G2 HEL vs Rising
+   * Bees" is "Vitality Rising Bees vs G2 HEL" on another book). Both orders
+   * matching means the two names are similar enough to fit either way, so the
+   * orientation is ambiguous and no merge is safe. Exactly one orientation
+   * matching is a normal merge, in that order.
+   */
+  const directOk = direct >= MERGE_MIN_SIMILARITY;
+  const reversedOk = reversed >= MERGE_MIN_SIMILARITY;
+  if (directOk === reversedOk) return 0;
+  const similarity = directOk ? direct : reversed;
 
   if (a.startTime && b.startTime) {
     const diff = Math.abs(Date.parse(a.startTime) - Date.parse(b.startTime));
     if (!Number.isFinite(diff) || diff > MERGE_MAX_TIME_DIFF_MS) return 0;
-    return direct;
+    return similarity;
   }
 
   // Without a start time on both sides only an exact match is safe, and
   // those already share a bucket; never fuse a fuzzy pair on no evidence.
   return 0;
+}
+
+/**
+ * Does a member list the same two teams in the opposite order to the canonical
+ * event? Used to decide which quotes need their home/away roles swapped.
+ */
+function listsTeamsReversed(member: string[], canonical: string[]): boolean {
+  if (member.length !== 2 || canonical.length !== 2) return false;
+  const direct = Math.min(
+    nameMatchScore(member[0]!, canonical[0]!),
+    nameMatchScore(member[1]!, canonical[1]!),
+  );
+  const reversed = Math.min(
+    nameMatchScore(member[0]!, canonical[1]!),
+    nameMatchScore(member[1]!, canonical[0]!),
+  );
+  return reversed >= MERGE_MIN_SIMILARITY && reversed > direct;
 }
 
 /** Fuse a cluster of candidates into one, preferring the most specific names. */

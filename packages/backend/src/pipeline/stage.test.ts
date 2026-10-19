@@ -114,6 +114,12 @@ describe('deep links', () => {
     // ...Duel only through bt-path, and with LITERAL slashes (%2F breaks it).
     expect(buildBetbyEventUrl('duel', 'counter-strike', event))
       .toBe('https://duel.com/sports?bt-path=/counter-strike/switzerland/national-league/alpha-beta-42');
+    // ...Riobet the same way (verified on the live site)...
+    expect(buildBetbyEventUrl('riobet', 'crossfire', event))
+      .toBe('https://riobet.com/en/sport?bt-path=/crossfire/switzerland/national-league/alpha-beta-42');
+    // ...while Roobet uses the path form its own section routes use.
+    expect(buildBetbyEventUrl('roobet', 'crossfire', event))
+      .toBe('https://roobet.com/en/sports/crossfire/switzerland/national-league/alpha-beta-42');
     // A capture missing a route segment gets the book root, not a wrong page.
     expect(buildBetbyEventUrl('duel', 'soccer', { id: '42', slug: 'alpha-beta' } as typeof event))
       .toBe('https://duel.com/sports');

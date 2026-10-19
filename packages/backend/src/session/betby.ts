@@ -393,14 +393,19 @@ const BETBY_SPORTSBOOK_URLS: Partial<Record<SourceId, string>> = {
  *             duel.com/sports?bt-path=/counter-strike/counter-strike-2/...
  *
  * Reported from the live links: on Duel the plain path does not open the event
- * and the percent-encoded `bt-path` does not either; on BC.Game the plain path
- * does. Encoding is the trap: `%2F` breaks the router, so the query form is
- * built with raw slashes.
+ * and the percent-encoded `bt-path` does not either; on Riobet only the
+ * `bt-path` form reaches the event; on BC.Game the plain path does. Encoding is
+ * the trap: `%2F` breaks the router, so the query form is built with raw
+ * slashes.
+ *
+ * Roobet could not be verified either way - its sportsbook does not answer from
+ * the test machine (IP/timeout, not the URL shape) - so it keeps the form its
+ * own known section routes use.
  */
 const BETBY_LINK_STYLE: Partial<Record<SourceId, 'path' | 'bt-path'>> = {
   bcgame: 'path',
   roobet: 'path',
-  riobet: 'path',
+  riobet: 'bt-path',
   duel: 'bt-path',
   gamdom: 'path',
 };

@@ -163,23 +163,62 @@ describe('selectAlerts de-duplication', () => {
 });
 
 describe('formatOpportunity', () => {
-  it('includes venue names, both prices, both links and the warning line', () => {
+  it('puts the stage, event and percent on the first line', () => {
     const text = formatOpportunity(opp(), venueNames);
-    expect(text).toContain('BC.Game');
-    expect(text).toContain('Roobet');
-    expect(text).toContain('2.100');
-    expect(text).toContain('2.050');
-    expect(text).toContain('https://bc.game/e/1');
-    expect(text).toContain('https://roobet.com/e/1');
-    expect(text).toContain('⚠');
-    expect(text).toContain('6.43%');
-    expect(text).toContain('net 5.90%');
+    expect(text.split('\n')[0]).toBe('🟢 [ПРЕМАТЧ] · Team A — Team B · ≈5.90%');
+    expect(text.split('\n')[0]).toContain('5.90%');
   });
 
-  it('marks live opportunities and joins the teams with a dash', () => {
+  it('hides the raw URL behind a ТЫК link and shows the stake as copyable text', () => {
+    const text = formatOpportunity(opp(), venueNames);
+    expect(text).toContain('• BC.Game — 2.100 — <a href="https://bc.game/e/1">ТЫК</a> — ставить <code>500.00</code>');
+    expect(text).toContain('• Roobet — 2.050 — <a href="https://roobet.com/e/1">ТЫК</a> — ставить <code>500.00</code>');
+    // The long URL must not appear as bare text anywhere.
+    expect(text).not.toMatch(/(^|[\s>])https:\/\//m);
+  });
+
+  it('marks live opportunities', () => {
     const text = formatOpportunity(opp({ isLive: true }), venueNames);
-    expect(text).toContain('LIVE');
+    expect(text.split('\n')[0]).toContain('[🔴 LIVE]');
     expect(text).toContain('Team A — Team B');
+  });
+
+  it('escapes markup so venue text cannot break or inject into the message', () => {
+    const tricky = opp({ eventTitle: 'A <b>bold</b> vs B & C' });
+    const text = formatOpportunity(tricky, venueNames);
+    expect(text).toContain('A &lt;b&gt;bold&lt;/b&gt; — B &amp; C');
+    expect(text).not.toContain('<b>');
+  });
+
+  it('describes the size check in one readable line', () => {
+    const withCheck = opp({
+      sizeCheck: {
+        sourceId: 'polymarket',
+        probeUsd: 1000,
+        probeRoiPercent: 3.87,
+        probeAveragePrice: 0.8199,
+        priceLimit: 0.9,
+        maxBudgetUsd: 2338,
+        maxContractUsd: 1200,
+      },
+    });
+    const line = formatOpportunity(withCheck, venueNames).split('\n').find((l) => l.startsWith('📏'));
+    expect(line).toBe('📏 на $1,000: средняя 0.8199 → 3.87% · максимум ≈ $2,338');
+  });
+
+  it('says so when the book is thinner than the probe', () => {
+    const thin = opp({
+      sizeCheck: {
+        sourceId: 'polymarket',
+        probeUsd: 1000,
+        probeRoiPercent: null,
+        probeAveragePrice: null,
+        priceLimit: 0.9,
+        maxBudgetUsd: 570,
+        maxContractUsd: 300,
+      },
+    });
+    expect(formatOpportunity(thin, venueNames)).toContain('📏 стакан тоньше $1,000 · максимум ≈ $570');
   });
 
   it('omits a leg link when it is absent', () => {
@@ -188,11 +227,15 @@ describe('formatOpportunity', () => {
     });
     const text = formatOpportunity(noLink, venueNames);
     expect(text).not.toContain('http');
+    expect(text).not.toContain('ТЫК');
   });
 
-  it('keeps the warning only while the result is unconfirmed', () => {
+  it('always warns, and says more when the rules are unconfirmed', () => {
     const confirmed = opp({ isPreliminary: false, validationStatus: 'validated' });
-    expect(formatOpportunity(confirmed, venueNames)).not.toContain('⚠');
+    const confirmedText = formatOpportunity(confirmed, venueNames);
+    expect(confirmedText).toContain('⚠️ Проверьте перед ставкой.');
+    expect(confirmedText).not.toContain('не подтверждены');
+    expect(formatOpportunity(opp(), venueNames)).toContain('правила расчёта и размер не подтверждены');
   });
 });
 

@@ -164,31 +164,56 @@ function legPrice(leg: ArbitrageLeg): string {
 }
 
 /**
- * Plain-text alert body. Emoji make it scannable; the ⚠ line is deliberately
- * kept whenever the calculation is preliminary or a human has not confirmed it,
- * because a positive gross ROI is not a guaranteed tradeable arbitrage.
+ * Escape the few characters Telegram's HTML parse mode treats as markup.
+ * Event titles and venue names are third-party text and must never be able to
+ * break the message (or inject a link).
+ */
+export function escapeHtml(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/** Stake of one leg, as one-tap copyable text (`<code>` copies on tap). */
+function copyableStake(leg: ArbitrageLeg): string {
+  const amount = Number.isFinite(leg.stake) ? leg.stake.toFixed(2) : '—';
+  return `<code>${amount}</code>`;
+}
+
+/**
+ * Alert body, HTML parse mode.
+ *
+ * Layout, per the operator's request:
+ *   [LIVE/ПРЕМАТЧ] · событие · ≈процент
+ *   площадка — коэффициент — ТЫК (hyperlink) — сколько ставить (copyable)
+ *   📏 что остаётся от этого процента на реальном размере
+ *   ⚠ проверьте перед ставкой
+ *
+ * The link is a short "ТЫК" anchor rather than the full URL: a BetBy deep link
+ * is 120+ characters and made the message unreadable.
  */
 export function formatOpportunity(
   o: ArbitrageOpportunity,
   venueName: (id: string) => string,
 ): string {
-  const gross = freshNumber(o.grossRoiPercent, 2) ?? '—';
-  const net = freshNumber(o.netRoiPercent, 2);
-  const live = o.isLive ? 'LIVE · ' : '';
-  const header = `🟢 ${live}Возможная вилка: ${gross}%${net ? ` (net ${net}%)` : ''}`;
+  const net = o.netRoiPercent ?? o.grossRoiPercent;
+  const percent = Number.isFinite(net) ? net.toFixed(2) : '—';
+  const stage = o.isLive ? '🔴 LIVE' : 'ПРЕМАТЧ';
 
+  const title = escapeHtml(o.eventTitle.replace(/\s+vs\.?\s+/i, ' — '));
   const sport = SPORT_LABELS[o.sport] ?? o.sport;
   const market = MARKET_LABELS[o.marketType] ?? o.marketType;
-
-  const title = o.eventTitle.replace(/\s+vs\.?\s+/i, ' — ');
   const start = formatStart(o.startTime);
 
-  const lines = [header, `${sport} · ${market}`, start ? `${title}  ·  ${start}` : title];
+  const lines = [
+    `🟢 [${stage}] · ${title} · ≈${percent}%`,
+    escapeHtml([sport, market, start].filter(Boolean).join(' · ')),
+  ];
 
   for (const leg of o.legs) {
-    const venue = venueName(leg.sourceId);
-    const link = leg.eventUrl ? `  ${leg.eventUrl}` : '';
-    lines.push(`• ${venue} — ${capitalize(leg.outcomeLabel)} @ ${legPrice(leg)}${link}`);
+    const venue = escapeHtml(venueName(leg.sourceId));
+    const link = leg.eventUrl
+      ? ` — <a href="${escapeHtml(leg.eventUrl)}">ТЫК</a>`
+      : '';
+    lines.push(`• ${venue} — ${legPrice(leg)}${link} — ставить ${copyableStake(leg)}`);
   }
 
   /*
@@ -199,16 +224,17 @@ export function formatOpportunity(
    */
   if (o.sizeCheck) {
     const probe = money(o.sizeCheck.probeUsd);
-    const atProbe = o.sizeCheck.probeRoiPercent === null
+    const description = o.sizeCheck.probeRoiPercent === null
       ? `стакан тоньше ${probe}`
-      : `${o.sizeCheck.probeRoiPercent.toFixed(2)}% на ${probe} (средняя ${o.sizeCheck.probeAveragePrice?.toFixed(4)} по контракту)`;
+      : `на ${probe}: средняя ${o.sizeCheck.probeAveragePrice?.toFixed(4)} → ${o.sizeCheck.probeRoiPercent.toFixed(2)}%`;
     const max = o.sizeCheck.maxBudgetUsd === null ? '—' : money(o.sizeCheck.maxBudgetUsd);
-    lines.push(`📏 ${atProbe} · максимум ≈ ${max}`);
+    lines.push(`📏 ${description} · максимум ≈ ${max}`);
   }
 
-  if (o.isPreliminary || o.validationStatus !== 'validated') {
-    lines.push('⚠ правила расчёта не подтверждены — проверьте перед ставкой');
-  }
+  const unconfirmed = o.isPreliminary || o.validationStatus !== 'validated';
+  lines.push(unconfirmed
+    ? '⚠️ Проверьте перед ставкой: правила расчёта и размер не подтверждены.'
+    : '⚠️ Проверьте перед ставкой.');
 
   return lines.join('\n');
 }
@@ -233,6 +259,10 @@ export async function sendAlert(
       body: JSON.stringify({
         chat_id: cfg.chatId,
         text,
+        // HTML so the message can carry a "ТЫК" anchor instead of a 120-char URL
+        // and a one-tap copyable stake. Every piece of venue text is escaped by
+        // the formatter before it gets here.
+        parse_mode: 'HTML',
         disable_web_page_preview: true,
       }),
       signal: controller.signal,

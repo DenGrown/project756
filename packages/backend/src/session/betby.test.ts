@@ -4,6 +4,7 @@ import {
   parseDescriptions,
   parsePrematch,
   parsePrematchChunk,
+  selectMapWinners,
   selectMatchWinner,
 } from './betby.js';
 
@@ -146,6 +147,70 @@ describe('selectMatchWinner', () => {
     const [e] = parsePrematchChunk(BASKETBALL_CHUNK);
     const s = selectMatchWinner(e!, d);
     expect(s?.marketId).not.toBe('223');
+  });
+});
+
+describe('selectMapWinners', () => {
+  // BetBy publishes the per-map winner as "{!mapnr} map - winner" with one
+  // specifier per map, exactly as seen live on Riobet/Roobet.
+  const descriptions = parseDescriptions({
+    '1': {
+      id: '1',
+      name: '1x2',
+      market_type: 'Result',
+      variants: { '': [{ outcomes: [{ id: '1', name: '{$competitor1}' }, { id: '2', name: 'X' }, { id: '3', name: '{$competitor2}' }] }] },
+    },
+    '330': {
+      id: '330',
+      name: '{!mapnr} map - winner',
+      market_type: 'Result',
+      specifiers: ['mapnr'],
+      variants: { '': [{ outcomes: [{ id: '1', name: '{$competitor1}' }, { id: '2', name: '{$competitor2}' }] }] },
+    },
+  });
+  const event = {
+    id: 'e1',
+    sportId: '109',
+    sportSlug: null,
+    slug: 'alpha-beta',
+    competitors: ['Alpha', 'Beta'],
+    scheduled: 1792513800,
+    categoryId: null,
+    categorySlug: null,
+    tournamentId: null,
+    tournamentSlug: null,
+    tournamentName: null,
+    markets: {
+      '1': { '': { '1': 2.1, '2': 3.4, '3': 4.2 } },
+      '330': {
+        'mapnr=1': { '1': 1.8, '2': 2.0 },
+        'mapnr=2': { '1': 1.95, '2': 1.85 },
+      },
+    },
+  };
+
+  it('takes each map as its own market with the map number attached', () => {
+    const maps = selectMapWinners(event, descriptions);
+    expect(maps.map((m) => m.mapNumber)).toEqual([1, 2]);
+    expect(maps[0]!.title).toBe('Map 1 Winner');
+    expect(maps[0]!.legs.home?.odds).toBeCloseTo(1.8, 10);
+    expect(maps[1]!.legs.away?.odds).toBeCloseTo(1.85, 10);
+    // The full-match market is not a map winner and must never land here.
+    expect(maps.some((m) => m.marketId === '1')).toBe(false);
+  });
+
+  it('emits map quotes with their own line so map N cannot meet map M', () => {
+    const quotes = eventsToQuotes([event], descriptions, {
+      sourceId: 'bcgame', currency: 'USD', commissionRate: 0, sportSlugs: { '109': 'counter-strike' },
+    });
+    const maps = quotes.filter((q) => q.metadata?.mapMarket === true);
+    expect(maps).toHaveLength(4);
+    expect(maps.map((q) => q.rawMarketTitle)).toEqual([
+      'Map 1 Winner', 'Map 1 Winner', 'Map 2 Winner', 'Map 2 Winner',
+    ]);
+    expect(maps[0]!.metadata?.mapNumber).toBe(1);
+    expect(maps[2]!.metadata?.mapNumber).toBe(2);
+    expect(maps[0]!.externalMarketId).toBe('betby_bcgame_e1:map:1');
   });
 });
 

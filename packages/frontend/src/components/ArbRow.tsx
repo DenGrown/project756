@@ -40,7 +40,11 @@ export default function ArbRow({ opp, delta, venueLabel, venueUrl, minVolumeUsd,
   // A basket (1X2 / 12) is a contract product too, even though its market type
   // is match_winner / match_winner_no_draw. Decide from the legs, not the type.
   const isContract = opp.legs.some((leg) => leg.oddsType === 'contract_price');
-  const isBasket = opp.marketType === 'match_winner' || opp.marketType === 'match_winner_no_draw';
+  // A basket (1X2 / 12 / per-map winner) is a contract product even though its
+  // market type says which covering set it is.
+  const isBasket = opp.marketType === 'match_winner'
+    || opp.marketType === 'match_winner_no_draw'
+    || opp.marketType === 'map_winner';
   const roiClass = opp.grossRoiPercent < 0 ? 'neg' : opp.grossRoiPercent < 1 ? 'low' : '';
   const isLoss = opp.grossRoiPercent < 0;
   const rulesConfirmed = opp.validationStatus === 'confirmed';
@@ -56,7 +60,9 @@ export default function ArbRow({ opp, delta, venueLabel, venueUrl, minVolumeUsd,
       <div className="r-event">
         <div className="ev-tags">
           <span className={`tag ${opp.isLive ? 'live' : 'market'}`}>{opp.isLive ? 'LIVE' : 'ПРЕМАТЧ'}</span>
-          <span className="ev-league">{opp.sport.toUpperCase()} · Победитель</span>
+          <span className="ev-league">
+            {opp.sport.toUpperCase()} · {opp.marketType === 'map_winner' && opp.line !== null ? `Карта ${opp.line}` : 'Победитель'}
+          </span>
         </div>
         <div className="ev-name" title={opp.eventTitle}>
           {opp.eventTitle}

@@ -115,9 +115,27 @@ function allInContractPrice(quote: OddsQuote): number | null {
 function predictionVolumeProblem(legs: readonly OddsQuote[]): string | null {
   if (!config.engine.requirePredictionVolume) return null;
   const floor = config.engine.minPredictionMarketVolumeUsd;
+  const mapFloor = config.engine.minMapMarketLiquidityUsd;
   for (const leg of legs) {
     if (leg.raw.oddsType !== 'contract_price') continue;
     const venue = PREDICTION_VENUE_LABELS[leg.sourceId] ?? leg.sourceId;
+    /*
+     * Polymarket publishes no traded volume for per-map markets at all - the
+     * field is absent, not zero. The only size the venue gives is the displayed
+     * order-book liquidity, so these are gated on that instead, with its own
+     * floor, and the leg is labelled as a map market.
+     */
+    if (leg.raw.metadata?.mapMarket === true) {
+      const displayed = leg.raw.metadata?.displayedLiquidityUsd;
+      const liquidity = typeof displayed === 'number' && Number.isFinite(displayed) ? displayed : null;
+      if (liquidity === null) {
+        return `${venue} does not publish this map market's displayed liquidity, so it cannot be checked against the ${usd(mapFloor)} floor.`;
+      }
+      if (liquidity < mapFloor) {
+        return `${venue} shows ${usd(liquidity)} of displayed liquidity on this map market, under the ${usd(mapFloor)} floor.`;
+      }
+      continue;
+    }
     const volume = predictionVolumeUsd(leg);
     if (volume === null) {
       return `${venue} does not publish this market's traded volume, so it cannot be checked against the ${usd(floor)} floor.`;
@@ -176,6 +194,23 @@ function groupKeyOf(quote: OddsQuote): GroupKey | null {
   const isLive = quote.raw.metadata?.isLive === true;
 
   if (quote.raw.oddsType === 'contract_price') {
+    /*
+     * A per-map/period contract market ("Map 4 Winner") is a different bet from
+     * the match winner and from every other map, so it is keyed by its map
+     * number exactly like the bookmaker side, which classifies the same title.
+     */
+    const mapNumber = quote.raw.metadata?.mapNumber;
+    if (typeof mapNumber === 'number' && Number.isFinite(mapNumber) && isBasketQuote(quote)) {
+      const roles = [...new Set(quote.declaredOutcomes)].sort();
+      return {
+        canonicalEventId: quote.canonicalEventId,
+        marketType: 'map_winner',
+        line: mapNumber,
+        basket: true,
+        roles,
+        isLive,
+      };
+    }
     if (isBasketQuote(quote)) {
       const roles = [...new Set(quote.declaredOutcomes)].sort();
       const marketType = roles.includes('draw') ? 'match_winner' : 'match_winner_no_draw';
@@ -373,9 +408,11 @@ function mixedMarketCompatible(quote: OddsQuote): boolean {
     // Any two-way sport can meet a prediction-market home/away pair. BetBy
     // publishes full-game winner as 186 (regulation, common for tennis and
     // esports) or 219 ("winner including overtime", basketball/hockey/etc.).
+    // Per-map winners are their own family and are keyed by map number.
     return quote.raw.oddsType === 'contract_price' ||
       quote.raw.metadata?.betbyMarketId === '186' ||
-      quote.raw.metadata?.betbyMarketId === '219';
+      quote.raw.metadata?.betbyMarketId === '219' ||
+      typeof quote.raw.metadata?.mapNumber === 'number';
   }
   return false;
 }
@@ -457,15 +494,29 @@ export function runEngine(input: EngineInput): EngineResult {
 
   // Mixed settlement path. Group only declared full-match role sets; the
   // bookmaker/contract models remain separate above and raw prices stay raw.
-  const mixedGroups = new Map<string, { roles: string[]; quotes: OddsQuote[] }>();
+  const mixedGroups = new Map<string, {
+    roles: string[];
+    marketType: string;
+    line: number | null;
+    quotes: OddsQuote[];
+  }>();
   for (const quote of usable) {
     if (!quote.canonicalEventId || !mixedMarketCompatible(quote) || unitPayoutCost(quote) === null) continue;
     const roles = [...new Set(quote.declaredOutcomes)].sort();
+    /*
+     * The market family belongs in the key, not just the outcome set: a
+     * "Map 4 Winner" contract must never meet a full-match moneyline, and map
+     * 4 must never meet map 1. `groupKeyOf` already classifies both sides
+     * (contract map markets are keyed by their mapNumber), so reuse it here.
+     */
+    const family = groupKeyOf(quote);
+    if (!family) continue;
     // In-play and prematch legs must never join one mixed basket: include the
     // live flag in the group key so they stay separate.
     const isLive = quote.raw.metadata?.isLive === true;
-    const key = `${quote.canonicalEventId}|${roles.join('~')}|live:${isLive ? 1 : 0}`;
-    const group = mixedGroups.get(key) ?? { roles, quotes: [] };
+    const key = `${quote.canonicalEventId}|${family.marketType}|${family.line ?? 'na'}|${roles.join('~')}|live:${isLive ? 1 : 0}`;
+    const group = mixedGroups.get(key)
+      ?? { roles, marketType: family.marketType, line: family.line, quotes: [] };
     group.quotes.push(quote);
     mixedGroups.set(key, group);
   }
@@ -532,7 +583,7 @@ export function runEngine(input: EngineInput): EngineResult {
 /** Mixed YES-share and bookmaker stakes, equalized to one unit of payout. */
 function analyseMixedGroup(
   key: string,
-  group: { roles: string[]; quotes: OddsQuote[] },
+  group: { roles: string[]; marketType: string; line: number | null; quotes: OddsQuote[] },
   eventsById: Map<string, CanonicalEvent>,
   now: Date,
 ): ArbitrageOpportunity | 'incomplete' | null {
@@ -661,8 +712,8 @@ function analyseMixedGroup(
     eventTitle: event?.titles[0] ?? legs[0]!.raw.rawEventTitle,
     sport: event?.sport ?? 'unknown',
     startTime: event?.startTime ?? null,
-    marketType: group.roles.includes('draw') ? 'match_winner' : 'match_winner_no_draw',
-    line: null,
+    marketType: group.marketType as ArbitrageOpportunity['marketType'],
+    line: group.line,
     legs: arbLegs,
     impliedProbabilitySum: sum,
     grossRoiPercent: roi,
@@ -1172,7 +1223,7 @@ function analyseBasketGroup(
     sport: event?.sport ?? 'unknown',
     startTime: event?.startTime ?? null,
     marketType: key.marketType as ArbitrageOpportunity['marketType'],
-    line: null,
+    line: key.line,
     legs: arbLegs,
     // Cost as a fraction of the payout: below 1 means an arbitrage. Kept
     // distinct from the decimal 1/K figure by the market type and the notes.

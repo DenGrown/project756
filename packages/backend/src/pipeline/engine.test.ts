@@ -68,6 +68,47 @@ function contractQuote(
   return normalizeQuote(raw, { observedAt: new Date() });
 }
 
+/**
+ * A per-map winner contract on a shared esports fixture. Mirrors what the
+ * Polymarket adapter emits: declared home/away roles, the map number in
+ * metadata, and displayed liquidity instead of traded volume.
+ */
+function mapContract(
+  sourceId: SourceId,
+  marketId: string,
+  role: 'home' | 'away',
+  price: number,
+  mapNumber: number,
+): OddsQuote {
+  const raw: RawQuote = {
+    sourceId,
+    externalEventId: 'map-fixture',
+    externalMarketId: `${marketId}:map:${mapNumber}`,
+    externalOutcomeId: `${marketId}:map:${mapNumber}:${role}`,
+    rawEventTitle: 'Alpha vs Beta',
+    rawMarketTitle: `Map ${mapNumber} Winner`,
+    rawOutcomeLabel: role === 'home' ? 'Home' : 'Away',
+    rawValue: price,
+    oddsType: 'contract_price',
+    side: 'yes',
+    currency: 'USD',
+    priceSide: 'ask',
+    marketStatus: 'open',
+    metadata: {
+      sport: 'esports',
+      startTime: '2026-06-01T18:00:00.000Z',
+      outcomes: ['home', 'away'],
+      payout: 1,
+      mapMarket: true,
+      mapNumber,
+      displayedLiquidityUsd: 500,
+      volumeUsd: 0,
+      competitorName: role === 'home' ? 'Alpha' : 'Beta',
+    },
+  };
+  return normalizeQuote(raw, { observedAt: new Date() });
+}
+
 /** Run the full normalize -> match -> engine path. */
 function analyse(quotes: OddsQuote[], reachable: SourceId[] = []) {
   const matching = matchEvents(quotes);
@@ -888,6 +929,65 @@ describe('15. cross-venue fixture merging', () => {
     const away = opp.legs.find((leg) => leg.outcomeLabel.toLowerCase() === 'away');
     expect(away?.sourceId).toBe('roobet');
     expect(away?.decimalOdds).toBeCloseTo(4.4, 5);
+  });
+});
+
+describe('per-map markets', () => {
+  it('compares the same map across venues and reports it as a map market', () => {
+    // Polymarket "Map 4 Winner" against a bookmaker's map-4 winner. Cheapest
+    // home on Polymarket (0.47) and cheapest away on the book (0.50).
+    const result = analyse([
+      mapContract('polymarket', 'pm-map', 'home', 0.47, 4),
+      mapContract('polymarket', 'pm-map', 'away', 0.55, 4),
+      mapContract('kalshi', 'k-map', 'home', 0.52, 4),
+      mapContract('kalshi', 'k-map', 'away', 0.5, 4),
+    ]);
+    expect(result.opportunities).toHaveLength(1);
+    const opp = result.opportunities[0]!;
+    expect(opp.marketType).toBe('map_winner');
+    expect(opp.line).toBe(4);
+    expect(opp.grossRoiPercent).toBeCloseTo(3.09, 1);
+  });
+
+  it('never pairs map 4 with map 1', () => {
+    // Both legs are map winners of the same fixture, so only the map number
+    // separates them; a shared covering set needs both roles of ONE map.
+    const result = analyse([
+      mapContract('polymarket', 'pm-map', 'home', 0.47, 4),
+      mapContract('kalshi', 'k-map', 'away', 0.5, 1),
+    ]);
+    expect(result.opportunities).toHaveLength(0);
+  });
+
+  it('never pairs a map winner with the full-match winner', () => {
+    const result = analyse([
+      mapContract('polymarket', 'pm-map', 'home', 0.47, 4),
+      quote('bcgame', 'match', 'Away', 2.0, { eventTitle: 'Alpha vs Beta', competitorName: 'Beta' }),
+    ]);
+    expect(result.opportunities).toHaveLength(0);
+  });
+
+  it('gates a map market on displayed liquidity, not traded volume', () => {
+    // No traded volume is published for Polymarket map markets at all, so the
+    // gate reads the displayed liquidity the venue does publish.
+    const thin = mapContract('polymarket', 'pm-map', 'home', 0.47, 4);
+    const quotes = [
+      { ...thin, raw: { ...thin.raw, metadata: { ...thin.raw.metadata, displayedLiquidityUsd: 50 } } },
+      mapContract('kalshi', 'k-map', 'away', 0.5, 4),
+    ];
+    const hidden = analyse(quotes);
+    expect(hidden.opportunities).toHaveLength(0);
+
+    const engineCfg = config.engine as unknown as { includeNonArbitrage: boolean };
+    const original = engineCfg.includeNonArbitrage;
+    engineCfg.includeNonArbitrage = true;
+    try {
+      const shown = analyse(quotes);
+      expect(shown.opportunities).toHaveLength(1);
+      expect(shown.opportunities[0]!.notes.join(' ')).toContain('displayed liquidity');
+    } finally {
+      engineCfg.includeNonArbitrage = original;
+    }
   });
 });
 

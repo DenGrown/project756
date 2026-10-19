@@ -27,6 +27,18 @@ const CLOB_BASE = 'https://clob.polymarket.com';
 /** Gamma's parent tag for all esports books (LoL, Dota 2, CS2, Valorant, ...). */
 const ESPORTS_TAG_ID = 64;
 
+/**
+ * Map/game number of a per-map winner market: "Map 4 Winner" and "Game 4 Winner"
+ * both mean the fourth map of the series. Returns null for anything else, so a
+ * totals or handicap market can never be mistaken for a map winner.
+ */
+export function mapWinnerNumber(text: string): number | null {
+  const match = /\b(?:map|game)\s*(\d+)\s*winner\b/i.exec(text);
+  if (!match) return null;
+  const number = Number(match[1]);
+  return Number.isFinite(number) && number > 0 ? number : null;
+}
+
 interface GammaMarket {
   id: string;
   question: string;
@@ -41,6 +53,8 @@ interface GammaMarket {
   volume?: number | string;
   volumeNum?: number | string;
   liquidityNum?: number | string;
+  /** The same figure as a string in the API payload. */
+  liquidity?: number | string;
   active?: boolean;
   closed?: boolean;
   acceptingOrders?: boolean;
@@ -430,6 +444,14 @@ export class PolymarketAdapter implements SourceAdapter {
       home: string;
       away: string;
       volumeUsd: number;
+      /**
+       * Set for a per-map/period winner ("Map 4 Winner"). Such a market is its
+       * own family: it settles on the Nth map and can only ever be compared
+       * with the same map number on another venue.
+       */
+      mapNumber?: number;
+      /** Displayed order-book liquidity in USD, the only size a map market publishes. */
+      displayedLiquidityUsd?: number;
     }
 
     const wanted: Wanted[] = [];
@@ -471,6 +493,45 @@ export class PolymarketAdapter implements SourceAdapter {
       const isFixture = broad !== null && !isVirtualSport(event.sport?.sport) && teams.length === 2 && !!home && !!away;
 
       if (isFixture && home && away) {
+        /*
+         * Per-map/period winners ("Map 4 Winner", "Game 1 Winner"). Polymarket
+         * publishes them as child_moneyline markets of the same fixture, with
+         * no traded-volume field at all, so they are collected here, gated on
+         * displayed liquidity, and tagged with their map number: map 4 must
+         * only ever meet map 4 on another venue.
+         */
+        for (const market of markets) {
+          if (market.sportsMarketType !== 'child_moneyline') continue;
+          if (!market.acceptingOrders || market.closed || market.active === false) continue;
+          const mapNumber = mapWinnerNumber(`${market.groupItemTitle ?? ''} ${market.question ?? ''}`);
+          if (mapNumber === null) continue;
+          const mapTokens = parseJsonArray(market.clobTokenIds);
+          const mapOutcomes = parseJsonArray(market.outcomes);
+          if (mapTokens.length !== 2 || mapOutcomes.length !== 2) continue;
+          const directOrder = nameMatchScore(mapOutcomes[0]!, home) >= 0.6
+            && nameMatchScore(mapOutcomes[1]!, away) >= 0.6;
+          const reverseOrder = nameMatchScore(mapOutcomes[1]!, home) >= 0.6
+            && nameMatchScore(mapOutcomes[0]!, away) >= 0.6;
+          if (!directOrder && !reverseOrder) continue;
+          const displayed = Number(market.liquidityNum ?? market.liquidity ?? 0) || 0;
+          if (displayed < config.engine.minMapMarketLiquidityUsd) continue;
+          for (const index of [0, 1]) {
+            wanted.push({
+              market,
+              tokenId: mapTokens[index]!,
+              role: (directOrder ? index === 0 : index === 1) ? 'home' : 'away',
+              declared: ['home', 'away'],
+              event,
+              broad: broad!,
+              home,
+              away,
+              volumeUsd: 0,
+              mapNumber,
+              displayedLiquidityUsd: displayed,
+            });
+          }
+        }
+
         // Sports fixture: publish ONLY the full-match moneyline as a role set.
         const roleByMarket = new Map<string, 'home' | 'draw' | 'away'>();
         const binaryMarkets: GammaMarket[] = [];
@@ -571,9 +632,11 @@ export class PolymarketAdapter implements SourceAdapter {
         event.startDate;
 
       const title = `${entry.home} vs ${entry.away}`;
-      const marketTitle = entry.declared.includes('draw')
-        ? 'Match Winner (1X2)'
-        : 'Match Winner (12)';
+      const marketTitle = entry.mapNumber !== undefined
+        ? `Map ${entry.mapNumber} Winner`
+        : entry.declared.includes('draw')
+          ? 'Match Winner (1X2)'
+          : 'Match Winner (12)';
       const eventUrl = `https://polymarket.com/event/${event.slug || market.slug}`;
       quotes.push({
           sourceId: this.id,
@@ -612,6 +675,15 @@ export class PolymarketAdapter implements SourceAdapter {
             feeType: market.feeType ?? null,
             volumeUsd: entry.volumeUsd,
             outcomes: entry.declared,
+            // A per-map market is tagged so the engine gates it on displayed
+            // liquidity (no traded volume is published) and keys it by map.
+            ...(entry.mapNumber !== undefined
+              ? {
+                  mapMarket: true,
+                  mapNumber: entry.mapNumber,
+                  displayedLiquidityUsd: entry.displayedLiquidityUsd ?? null,
+                }
+              : {}),
             // Real team behind this role, so an inverted home/away ordering on
             // another venue cannot be paired as if it covered both outcomes.
             competitorName:

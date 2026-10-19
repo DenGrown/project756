@@ -405,6 +405,14 @@ export function classifyMarket(title: string): {
 } {
   const t = title.toLowerCase();
 
+  /*
+   * A per-map winner is its own market family, checked before the generic
+   * winner branch below: "Map 4 Winner" would otherwise classify as a plain
+   * match winner, and map 4 would be free to pair with map 1.
+   */
+  const mapWinner = /\b(?:map|game)\s*(\d+)\s*winner\b/.exec(t);
+  if (mapWinner) return { marketType: 'map_winner', line: Number(mapWinner[1]) };
+
   if (/\b(?:12|winner incl|draw no bet)\b/.test(t)) {
     return { marketType: 'match_winner_no_draw', line: null };
   }

@@ -117,6 +117,17 @@ export const config = {
      */
     minPredictionMarketVolumeUsd: num('MIN_PREDICTION_MARKET_VOLUME_USD', 200),
     /**
+     * Floor for per-map/period contract markets ("Map 4 Winner").
+     *
+     * Polymarket does not publish a traded volume for these child markets at
+     * all - the field is simply absent - so the traded-volume gate above cannot
+     * be applied to them. The only published size is the displayed order-book
+     * liquidity, which is a weaker signal: it says what is quoted, not what has
+     * traded. These markets are therefore gated on that figure, with its own
+     * floor, and the legs are labelled so the difference is visible.
+     */
+    minMapMarketLiquidityUsd: num('MIN_MAP_MARKET_LIQUIDITY_USD', 200),
+    /**
      * Mandatory: drop any comparison in which a leg's own wording describes a
      * series, aggregate or season market ("best of 7 games", "series winner",
      * "total games played"). Such a price is not the price of one match, and

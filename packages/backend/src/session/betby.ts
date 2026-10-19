@@ -313,6 +313,58 @@ export function selectMatchWinner(
   return null;
 }
 
+export interface MapWinnerSelection {
+  marketId: string;
+  mapNumber: number;
+  declaredOutcomes: BetbyRole[];
+  legs: Partial<Record<BetbyRole, BetbyLeg>>;
+  title: string;
+}
+
+/**
+ * Per-map winners: BetBy market "{!mapnr} map - winner" with a `mapnr=N`
+ * specifier for every map in the series. Each map is its own market, so each
+ * selection carries its map number and can only meet the same map number on
+ * another venue.
+ *
+ * The market is found by its definition ("map - winner" with a mapnr
+ * specifier), not by a hard-coded id: the id is the same across the brands
+ * today, but the definition is what makes it the right market.
+ */
+export function selectMapWinners(
+  event: BetbyEvent,
+  descriptions: Map<string, BetbyMarketDesc>,
+): MapWinnerSelection[] {
+  if (event.competitors.length < 2) return [];
+  const out: MapWinnerSelection[] = [];
+  for (const [marketId, desc] of descriptions) {
+    if (desc.marketType !== 'Result') continue;
+    if (!/\{!mapnr\}/i.test(desc.name) || !/\bwinner\b/i.test(desc.name)) continue;
+    const specMap = event.markets[marketId];
+    if (!specMap) continue;
+    const { home, away, draw } = classifyOutcomes(desc);
+    if (!home || !away || draw) continue;
+    for (const [specifier, outcomes] of Object.entries(specMap)) {
+      const mapNumber = Number(/(?:^|\|)mapnr=(\d+)/i.exec(specifier)?.[1] ?? Number.NaN);
+      if (!Number.isFinite(mapNumber) || mapNumber < 1) continue;
+      const legs: Partial<Record<BetbyRole, BetbyLeg>> = {};
+      const homeOdds = outcomes[home.id];
+      const awayOdds = outcomes[away.id];
+      if (homeOdds !== undefined) legs.home = { outcomeId: home.id, label: 'Home', odds: homeOdds };
+      if (awayOdds !== undefined) legs.away = { outcomeId: away.id, label: 'Away', odds: awayOdds };
+      if (legs.home === undefined || legs.away === undefined) continue;
+      out.push({
+        marketId,
+        mapNumber,
+        declaredOutcomes: ['home', 'away'],
+        legs,
+        title: `Map ${mapNumber} Winner`,
+      });
+    }
+  }
+  return out;
+}
+
 export interface BetbyQuoteContext {
   sourceId: SourceId;
   currency: string;
@@ -372,15 +424,12 @@ export function eventsToQuotes(
 
   for (const event of events) {
     if (event.competitors.length < 2) continue;
-    const selection = selectMatchWinner(event, descriptions);
-    if (!selection) continue;
 
     // A live event with the same engine id as a prematch event must not collide:
     // the suffix keeps the two quote families entirely separate downstream.
     const eventId = isLive
       ? `betby_${ctx.sourceId}_live_${event.id}`
       : `betby_${ctx.sourceId}_${event.id}`;
-    const marketId = `${eventId}:mw`;
     const title = `${event.competitors[0]} - ${event.competitors[1]}`;
     const startTime = event.scheduled !== null ? new Date(event.scheduled * 1000).toISOString() : null;
     const sportSlug = ctx.sportSlugs?.[event.sportId] ?? event.sportSlug;
@@ -388,52 +437,100 @@ export function eventsToQuotes(
     const sport = canonicalSport(sportSlug) ?? sportSlug ?? event.sportId ?? 'unknown';
     const eventUrl = buildBetbyEventUrl(ctx.sourceId, sportSlug ?? '', event);
 
-    for (const role of ['home', 'draw', 'away'] as BetbyRole[]) {
-      const leg = selection.legs[role];
-      if (!leg) continue;
-      out.push({
-        sourceId: ctx.sourceId,
-        externalEventId: eventId,
-        externalMarketId: marketId,
-        externalOutcomeId: `${marketId}:${role}`,
-        rawEventTitle: title,
-        // Localized BetBy descriptions are retained separately in metadata;
-        // the normalizer requires a stable market title across languages.
-        rawMarketTitle: selection.marketType === 'match_winner' ? 'Match Winner (1X2)' : 'Match Winner (12)',
-        rawOutcomeLabel: leg.label,
-        rawValue: leg.odds,
-        oddsType: 'decimal',
-        side: role === 'away' ? 'no' : 'yes',
-        currency: ctx.currency,
-        commissionRate: ctx.commissionRate,
-        priceSide: 'ask',
-        marketStatus: 'open',
-        eventUrl,
-        metadata: {
-          sport,
-          /*
-           * The tournament NAME, not just its numeric id. "MLB Series Results
-           * (Best of 7 games)" is how BetBy marks a series market, and without
-           * the name the engine could not tell it from a single game.
-           */
-          league: event.tournamentName ?? event.tournamentId,
-          tournamentId: event.tournamentId,
-          startTime,
-          // Prematch metadata stays byte-identical: the live flag is only added
-          // for in-play captures.
-          ...(isLive ? { isLive: true } : {}),
-          outcomes: selection.declaredOutcomes,
-          betbyMarketId: selection.marketId,
-          betbyMarketTitle: selection.title,
-          // The real team behind this role; lets the engine catch venues that
-          // order home/away differently.
-          competitorName:
-            role === 'home' ? event.competitors[0]
-              : role === 'away' ? event.competitors[1]
-                : null,
-          scraped: true,
-        },
-      });
+    const metadataBase = {
+      sport,
+      /*
+       * The tournament NAME, not just its numeric id. "MLB Series Results
+       * (Best of 7 games)" is how BetBy marks a series market, and without
+       * the name the engine could not tell it from a single game.
+       */
+      league: event.tournamentName ?? event.tournamentId,
+      tournamentId: event.tournamentId,
+      startTime,
+      // Prematch metadata stays byte-identical: the live flag is only added
+      // for in-play captures.
+      ...(isLive ? { isLive: true } : {}),
+      scraped: true,
+    };
+
+    const selection = selectMatchWinner(event, descriptions);
+    if (selection) {
+      const marketId = `${eventId}:mw`;
+      for (const role of ['home', 'draw', 'away'] as BetbyRole[]) {
+        const leg = selection.legs[role];
+        if (!leg) continue;
+        out.push({
+          sourceId: ctx.sourceId,
+          externalEventId: eventId,
+          externalMarketId: marketId,
+          externalOutcomeId: `${marketId}:${role}`,
+          rawEventTitle: title,
+          // Localized BetBy descriptions are retained separately in metadata;
+          // the normalizer requires a stable market title across languages.
+          rawMarketTitle: selection.marketType === 'match_winner' ? 'Match Winner (1X2)' : 'Match Winner (12)',
+          rawOutcomeLabel: leg.label,
+          rawValue: leg.odds,
+          oddsType: 'decimal',
+          side: role === 'away' ? 'no' : 'yes',
+          currency: ctx.currency,
+          commissionRate: ctx.commissionRate,
+          priceSide: 'ask',
+          marketStatus: 'open',
+          eventUrl,
+          metadata: {
+            ...metadataBase,
+            outcomes: selection.declaredOutcomes,
+            betbyMarketId: selection.marketId,
+            betbyMarketTitle: selection.title,
+            // The real team behind this role; lets the engine catch venues that
+            // order home/away differently.
+            competitorName:
+              role === 'home' ? event.competitors[0]
+                : role === 'away' ? event.competitors[1]
+                  : null,
+          },
+        });
+      }
+    }
+
+    /*
+     * Per-map winners ("Map 4 Winner") are separate markets on the same event
+     * and are published even when the full-match moneyline is missing. The map
+     * number travels with the quote so the engine can only pair map N with map
+     * N, never with the match winner or another map.
+     */
+    for (const map of selectMapWinners(event, descriptions)) {
+      const mapMarketId = `${eventId}:map:${map.mapNumber}`;
+      for (const role of ['home', 'away'] as BetbyRole[]) {
+        const leg = map.legs[role];
+        if (!leg) continue;
+        out.push({
+          sourceId: ctx.sourceId,
+          externalEventId: eventId,
+          externalMarketId: mapMarketId,
+          externalOutcomeId: `${mapMarketId}:${role}`,
+          rawEventTitle: title,
+          rawMarketTitle: map.title,
+          rawOutcomeLabel: leg.label,
+          rawValue: leg.odds,
+          oddsType: 'decimal',
+          side: role === 'away' ? 'no' : 'yes',
+          currency: ctx.currency,
+          commissionRate: ctx.commissionRate,
+          priceSide: 'ask',
+          marketStatus: 'open',
+          eventUrl,
+          metadata: {
+            ...metadataBase,
+            outcomes: map.declaredOutcomes,
+            betbyMarketId: map.marketId,
+            betbyMarketTitle: map.title,
+            mapMarket: true,
+            mapNumber: map.mapNumber,
+            competitorName: role === 'home' ? event.competitors[0] : event.competitors[1],
+          },
+        });
+      }
     }
   }
 

@@ -559,6 +559,13 @@ export async function buildServer(
   });
 
   // ------------------------------------------------------------------ SSE
+  /**
+   * Hard cap on bytes buffered for one SSE client. Above this the client is
+   * clearly not reading (a paused tab keeps the socket open), and buffering
+   * more is how a stream turns into a heap limit crash.
+   */
+  const SSE_MAX_BUFFERED_BYTES = Number(process.env.SSE_MAX_BUFFERED_BYTES ?? 4_194_304);
+
   app.get('/api/stream', (request, reply) => {
     reply.raw.writeHead(200, {
       'content-type': 'text/event-stream',
@@ -587,6 +594,14 @@ export async function buildServer(
     let lastPayload = '';
 
     const push = (event: string) => {
+      /*
+       * A client that stops reading (a sleeping laptop, a backgrounded tab)
+       * makes Node buffer every frame in the socket. The backend died overnight
+       * with a full V8 heap, so a stalled stream is not allowed to accumulate
+       * without bound: past the limit the frame is dropped - the client gets a
+       * fresh snapshot on the next cycle anyway.
+       */
+      if (reply.raw.writableLength > SSE_MAX_BUFFERED_BYTES) return;
       const payload = JSON.stringify({
         opportunities: pipeline.snapshot().opportunities,
         sources: pipeline.sourceHealth(),

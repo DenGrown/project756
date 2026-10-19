@@ -16,7 +16,7 @@ import { persistRun, pruneStaleOpportunities, pruneStaleState } from './storage/
 import { log, metrics } from './monitoring/logger.js';
 import { notifyArbitrage } from './monitoring/telegram.js';
 import { config } from './config.js';
-import { runMigrations } from './db/index.js';
+import { runMigrations, pruneHistory } from './db/index.js';
 import { freshLiveSnapshots, freshSnapshots, liveSnapshotStatus, snapshotStatus, SNAPSHOT_SOURCES } from './collectors/snapshots.js';
 
 /**
@@ -27,6 +27,7 @@ import { freshLiveSnapshots, freshSnapshots, liveSnapshotStatus, snapshotStatus,
  * A single source failing never aborts the run: each adapter is isolated, and
  * the failure is recorded as source health plus a run-level error.
  */
+const HISTORY_PRUNE_INTERVAL_MS = Number(process.env.HISTORY_PRUNE_INTERVAL_MS ?? 3_600_000);
 
 export interface PipelineState {
   quotes: OddsQuote[];
@@ -54,6 +55,8 @@ export class Pipeline {
   private lastHubBatches: string | null = null;
   /** Disk sample throttle; the live view is served from memory. */
   private lastPersistAt = 0;
+  /** Old odds-history rows are dropped once an hour, never on every cycle. */
+  private lastHistoryPruneAt = 0;
 
   constructor() {
     runMigrations();
@@ -457,11 +460,37 @@ export class Pipeline {
         // Trim current-state tables so dead sources cannot slow every query.
         const pruned = pruneStaleState();
         if (pruned > 0) log.debug('pipeline', 'pruned stale state rows', { pruned });
+        /*
+         * History retention was configured but never enforced: nothing called
+         * pruneHistory except a manual POST, so odds_quote_history grew without
+         * bound (334 MB database + an 85 MB WAL after one night). Once an hour
+         * is enough to keep the 72h window honest.
+         */
+        if (nowMs - this.lastHistoryPruneAt >= HISTORY_PRUNE_INTERVAL_MS) {
+          this.lastHistoryPruneAt = nowMs;
+          const removedHistory = pruneHistory();
+          if (removedHistory > 0) {
+            log.info('pipeline', 'pruned old odds history', { removedHistory });
+          }
+        }
         mark('persist');
       } else {
         mark('persist:skipped');
       }
-      log.info('pipeline', 'phase timings', { ...timings, quotes: quotes.length, events: matching.events.length, rssMb: Math.round(process.memoryUsage().rss / 1048576) });
+      /*
+       * `heapUsedMb` is the V8 heap that actually hit its limit when the
+       * backend died overnight ("Reached heap limit"); RSS hides that because
+       * it also counts native SQLite and fetch buffers. Watch the slope.
+       */
+      const memory = process.memoryUsage();
+      log.info('pipeline', 'phase timings', {
+        ...timings,
+        quotes: quotes.length,
+        events: matching.events.length,
+        rssMb: Math.round(memory.rss / 1048576),
+        heapUsedMb: Math.round(memory.heapUsed / 1048576),
+        heapTotalMb: Math.round(memory.heapTotal / 1048576),
+      });
 
       this.state.quotes = quotes;
       this.state.events = matching.events;

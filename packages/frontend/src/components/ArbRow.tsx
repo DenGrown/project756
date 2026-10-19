@@ -258,6 +258,34 @@ export default function ArbRow({ opp, delta, venueLabel, venueUrl, minVolumeUsd,
               <span>превышен</span>
             </div>
           )}
+          {opp.sizeCheck && (
+            <>
+              <div className="calc-row">
+                <span>Средняя цена на {money(opp.sizeCheck.probeUsd, opp.currency)} ({opp.sizeCheck.sourceId})</span>
+                <span>
+                  {opp.sizeCheck.probeAveragePrice === null
+                    ? 'стакан тоньше'
+                    : opp.sizeCheck.probeAveragePrice.toFixed(4)}
+                </span>
+              </div>
+              <div className="calc-row">
+                <span>ROI на {money(opp.sizeCheck.probeUsd, opp.currency)}</span>
+                <span>
+                  {opp.sizeCheck.probeRoiPercent === null
+                    ? 'не набирается'
+                    : `${opp.sizeCheck.probeRoiPercent.toFixed(2)}%`}
+                </span>
+              </div>
+              <div className="calc-row">
+                <span>Максимальный размер (средняя ≤ {opp.sizeCheck.priceLimit.toFixed(4)})</span>
+                <span>
+                  {opp.sizeCheck.maxBudgetUsd === null
+                    ? '—'
+                    : money(opp.sizeCheck.maxBudgetUsd, opp.currency)}
+                </span>
+              </div>
+            </>
+          )}
 
           <div className={`calc-note ${opp.isPreliminary ? 'warn' : ''}`}>
             {opp.notes.map((note, i) => (

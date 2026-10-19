@@ -146,6 +146,13 @@ export const config = {
      * operator can judge a smaller size themselves.
      */
     requireLiquidity: bool('REQUIRE_LIQUIDITY', false),
+    /**
+     * Size used for the size-aware ("what does it cost me for this much") check
+     * on a basket with a contract leg. The engine walks that leg's published
+     * ask ladder and reports the ROI at this size and the largest size the
+     * ladder still supports at a profit.
+     */
+    depthProbeUsd: num('DEPTH_PROBE_USD', 1000),
     /** Kalshi books are thinner; a separate floor keeps its quotes usable. */
     minKalshiNotionalUsd: num('MIN_KALSHI_NOTIONAL_USD', 200),
   },

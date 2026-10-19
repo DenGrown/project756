@@ -3,6 +3,7 @@
   ArbitrageOpportunity,
   CanonicalEvent,
   OddsQuote,
+  SizeCheck,
   SourceId,
 } from '../domain/types.js';
 import {
@@ -15,6 +16,7 @@ import {
 } from './math.js';
 import { evaluateFreshness, legTimeSkewSeconds } from './freshness.js';
 import { classifyMarket, canonicalName } from '../normalization/normalize.js';
+import { askLadderOf, fillForNotional, notionalBelowPriceLimit } from './depth.js';
 import { marketScopeProblem, isAggregateScopeQuote } from '../normalization/marketScope.js';
 import { config } from '../config.js';
 import { stableId } from '../matching/eventMatcher.js';
@@ -408,11 +410,14 @@ function mixedMarketCompatible(quote: OddsQuote): boolean {
     // Any two-way sport can meet a prediction-market home/away pair. BetBy
     // publishes full-game winner as 186 (regulation, common for tennis and
     // esports) or 219 ("winner including overtime", basketball/hockey/etc.).
-    // Per-map winners are their own family and are keyed by map number.
+    // Per-map winners are their own family, keyed by map number in the group
+    // key; the map is recognised from metadata or from the market title, so an
+    // adapter that only carries "Map N Winner" still qualifies.
     return quote.raw.oddsType === 'contract_price' ||
       quote.raw.metadata?.betbyMarketId === '186' ||
       quote.raw.metadata?.betbyMarketId === '219' ||
-      typeof quote.raw.metadata?.mapNumber === 'number';
+      typeof quote.raw.metadata?.mapNumber === 'number' ||
+      classifyMarket(quote.raw.rawMarketTitle).marketType === 'map_winner';
   }
   return false;
 }
@@ -715,6 +720,7 @@ function analyseMixedGroup(
     marketType: group.marketType as ArbitrageOpportunity['marketType'],
     line: group.line,
     legs: arbLegs,
+    sizeCheck: sizeCheckFor(legs, config.engine.depthProbeUsd),
     impliedProbabilitySum: sum,
     grossRoiPercent: roi,
     netRoiPercent: netRoi,
@@ -749,6 +755,67 @@ function analyseMixedGroup(
       ...(feesUnknown ? ['Exchange fees are not fully modeled; the net ROI shown is preliminary.'] : []),
       ...(!liquidityOk ? ['Insufficient displayed liquidity for the example budget.'] : []),
     ],
+  };
+}
+
+/**
+ * Size-aware view of a basket that has exactly one contract leg.
+ *
+ * The quoted ROI is a top-of-book number: the same 63c may hold 120 shares or
+ * 12,000, and a $389 order against a 120-share level averages far worse. This
+ * walks the contract leg's published ladder and reports the ROI at the probe
+ * size plus the largest budget whose average price still leaves the basket
+ * positive. A leg that published no ladder yields null rather than a guess.
+ */
+function sizeCheckFor(legs: readonly OddsQuote[], probeUsd: number): SizeCheck | null {
+  const contractLegs = legs.filter((leg) => leg.raw.oddsType === 'contract_price');
+  if (contractLegs.length !== 1) return null;
+  const contractLeg = contractLegs[0]!;
+  const levels = askLadderOf(contractLeg);
+  if (levels.length === 0) return null;
+  const payout = contractLeg.contractPayout ?? 1;
+  if (payout <= 0) return null;
+
+  let otherCost = 0;
+  for (const leg of legs) {
+    if (leg === contractLeg) continue;
+    const cost = unitPayoutCost(leg);
+    if (cost === null) return null;
+    otherCost += cost;
+  }
+  // The basket stays positive while otherCost + averagePrice/payout < 1.
+  const priceLimit = payout * (1 - otherCost);
+  if (!(priceLimit > 0)) return null;
+
+  const probe = fillForNotional(levels, probeUsd);
+  let probeRoiPercent: number | null = null;
+  let probeAveragePrice: number | null = null;
+  if (probe?.complete) {
+    const total = otherCost + probe.averagePrice / payout;
+    if (total > 0) {
+      probeRoiPercent = Number(((1 / total - 1) * 100).toFixed(4));
+      probeAveragePrice = Number(probe.averagePrice.toFixed(6));
+    }
+  }
+
+  const max = notionalBelowPriceLimit(levels, priceLimit);
+  if (!max) return null;
+  /*
+   * To keep the payouts equal, the other legs need `shares × payout ×
+   * otherCost` of stake, so the total budget is the contract notional plus that.
+   */
+  const maxBudgetUsd = Number(
+    (max.notional * (1 + (payout * otherCost) / max.averagePrice)).toFixed(2),
+  );
+
+  return {
+    sourceId: contractLeg.sourceId,
+    probeUsd,
+    probeRoiPercent,
+    probeAveragePrice,
+    priceLimit: Number(priceLimit.toFixed(6)),
+    maxBudgetUsd,
+    maxContractUsd: Number(max.notional.toFixed(2)),
   };
 }
 
@@ -1225,6 +1292,7 @@ function analyseBasketGroup(
     marketType: key.marketType as ArbitrageOpportunity['marketType'],
     line: key.line,
     legs: arbLegs,
+    sizeCheck: sizeCheckFor(legs, config.engine.depthProbeUsd),
     // Cost as a fraction of the payout: below 1 means an arbitrage. Kept
     // distinct from the decimal 1/K figure by the market type and the notes.
     impliedProbabilitySum: analysis.cost / payout,

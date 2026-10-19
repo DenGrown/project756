@@ -141,6 +141,12 @@ function freshNumber(value: number | null, digits: number): string | null {
 }
 
 /** `${dd}.${mm} ${HH}:${MM}` in UTC, or '' when the start time is unknown. */
+/** Dollars for the alert text: no pennies above $100, so the line stays short. */
+function money(value: number): string {
+  const digits = Math.abs(value) < 100 ? 2 : 0;
+  return `$${value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+}
+
 function formatStart(iso: string | null): string {
   if (!iso) return '';
   const date = new Date(iso);
@@ -183,6 +189,21 @@ export function formatOpportunity(
     const venue = venueName(leg.sourceId);
     const link = leg.eventUrl ? `  ${leg.eventUrl}` : '';
     lines.push(`• ${venue} — ${capitalize(leg.outcomeLabel)} @ ${legPrice(leg)}${link}`);
+  }
+
+  /*
+   * The quoted ROI is a top-of-book number. If the contract leg published its
+   * ladder, say what the trade actually costs at a realistic size and how much
+   * the book supports - that is the difference between a real edge and a level
+   * that holds 120 shares.
+   */
+  if (o.sizeCheck) {
+    const probe = money(o.sizeCheck.probeUsd);
+    const atProbe = o.sizeCheck.probeRoiPercent === null
+      ? `стакан тоньше ${probe}`
+      : `${o.sizeCheck.probeRoiPercent.toFixed(2)}% на ${probe} (средняя ${o.sizeCheck.probeAveragePrice?.toFixed(4)} по контракту)`;
+    const max = o.sizeCheck.maxBudgetUsd === null ? '—' : money(o.sizeCheck.maxBudgetUsd);
+    lines.push(`📏 ${atProbe} · максимум ≈ ${max}`);
   }
 
   if (o.isPreliminary || o.validationStatus !== 'validated') {

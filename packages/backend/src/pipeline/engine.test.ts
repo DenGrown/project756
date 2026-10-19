@@ -72,8 +72,7 @@ function contractQuote(
  * A per-map winner contract on a shared esports fixture. Mirrors what the
  * Polymarket adapter emits: declared home/away roles, the map number in
  * metadata, and displayed liquidity instead of traded volume.
- */
-function mapContract(
+ */function mapContract(
   sourceId: SourceId,
   marketId: string,
   role: 'home' | 'away',
@@ -109,8 +108,42 @@ function mapContract(
   return normalizeQuote(raw, { observedAt: new Date() });
 }
 
-/** Run the full normalize -> match -> engine path. */
-function analyse(quotes: OddsQuote[], reachable: SourceId[] = []) {
+/** Attach a published ask ladder to a contract quote, as the CLOB gives it. */
+function withLadder(quote: OddsQuote, levels: Array<{ price: number; size: number }>): OddsQuote {
+  return {
+    ...quote,
+    raw: { ...quote.raw, metadata: { ...quote.raw.metadata, askLevels: levels } },
+  };
+}
+
+/** A bookmaker's per-map winner, priced in decimal odds. */
+function mapDecimal(
+  sourceId: SourceId,
+  eventId: string,
+  role: 'Home' | 'Away',
+  odds: number,
+  mapNumber: number,
+): OddsQuote {
+  const base = quote(sourceId, `${eventId}:map:${mapNumber}`, role, odds, {
+    eventTitle: 'Alpha vs Beta',
+    competitorName: role === 'Home' ? 'Alpha' : 'Beta',
+  });
+  return {
+    ...base,
+    marketType: 'map_winner',
+    line: mapNumber,
+    declaredOutcomes: ['home', 'away'],
+    raw: {
+      ...base.raw,
+      rawMarketTitle: `Map ${mapNumber} Winner`,
+      // The `quote` helper is a soccer 1X2; a map market is esports and carries
+      // its map number, exactly as the BetBy adapter emits it.
+      metadata: { ...base.raw.metadata, sport: 'esports', mapMarket: true, mapNumber },
+    },
+  };
+}
+
+/** Run the full normalize -> match -> engine path. */function analyse(quotes: OddsQuote[], reachable: SourceId[] = []) {
   const matching = matchEvents(quotes);
   for (let i = 0; i < quotes.length; i += 1) {
     const q = quotes[i]!;
@@ -967,8 +1000,7 @@ describe('per-map markets', () => {
     expect(result.opportunities).toHaveLength(0);
   });
 
-  it('gates a map market on displayed liquidity, not traded volume', () => {
-    // No traded volume is published for Polymarket map markets at all, so the
+  it('gates a map market on displayed liquidity, not traded volume', () => {    // No traded volume is published for Polymarket map markets at all, so the
     // gate reads the displayed liquidity the venue does publish.
     const thin = mapContract('polymarket', 'pm-map', 'home', 0.47, 4);
     const quotes = [
@@ -988,6 +1020,50 @@ describe('per-map markets', () => {
     } finally {
       engineCfg.includeNonArbitrage = original;
     }
+  });
+
+  it('says what the arbitrage becomes at a size the book can actually fill', () => {
+    /*
+     * The quoted ROI is top-of-book. Here the away role is cheapest on
+     * Polymarket (0.52), whose ladder holds $52 at 52c and $60 at 60c. The
+     * bookmaker home leg costs 1/2.20 = 0.4545 per unit payout, so the basket
+     * turns negative once the average contract price passes 0.5455 - which
+     * happens inside the second level.
+     */
+    const quotes = [
+      withLadder(mapContract('polymarket', 'pm-map', 'away', 0.52, 4), [
+        { price: 0.52, size: 100 },
+        { price: 0.6, size: 100 },
+      ]),
+      withLadder(mapContract('polymarket', 'pm-map', 'home', 0.6, 4), [{ price: 0.6, size: 100 }]),
+      mapDecimal('duel', 'duel-map', 'Home', 2.2, 4),
+      mapDecimal('duel', 'duel-map', 'Away', 1.5, 4),
+    ];
+    const result = analyse(quotes);
+    expect(result.opportunities).toHaveLength(1);
+    const check = result.opportunities[0]!.sizeCheck!;
+    expect(check.sourceId).toBe('polymarket');
+    // The ladder is thinner than the $1000 probe, so no probe ROI is claimed.
+    expect(check.probeUsd).toBe(1000);
+    expect(check.probeRoiPercent).toBeNull();
+    expect(check.priceLimit).toBeCloseTo(0.5455, 3);
+    // $52 fills the whole first level; the rest of level 2 stops at the limit.
+    expect(check.maxContractUsd).toBeCloseTo(80, 1);
+    expect(check.maxBudgetUsd).toBeCloseTo(146.67, 0);
+  });
+
+  it('reports a probe ROI when the ladder is deep enough for the probe size', () => {
+    const deep = Array.from({ length: 20 }, () => ({ price: 0.52, size: 200 }));
+    const quotes = [
+      withLadder(mapContract('polymarket', 'pm-map', 'away', 0.52, 4), deep),
+      withLadder(mapContract('polymarket', 'pm-map', 'home', 0.6, 4), deep),
+      mapDecimal('duel', 'duel-map', 'Home', 2.2, 4),
+      mapDecimal('duel', 'duel-map', 'Away', 1.5, 4),
+    ];
+    const check = analyse(quotes).opportunities[0]!.sizeCheck!;
+    // Every share costs 52c, so the probe ROI equals the quoted one.
+    expect(check.probeAveragePrice).toBeCloseTo(0.52, 6);
+    expect(check.probeRoiPercent).toBeCloseTo(100 * (1 / (0.454545 + 0.52) - 1), 2);
   });
 });
 

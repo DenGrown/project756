@@ -390,15 +390,31 @@ function bestAsk(levels: Array<{ price: string; size: string }>): {
   price: number;
   size: number;
 } | null {
-  let best: { price: number; size: number } | null = null;
+  const ladder = askLadder(levels);
+  return ladder[0] ?? null;
+}
+
+/** How many ask levels to keep per contract quote, cheapest first. */
+const ASK_LADDER_DEPTH = 25;
+
+/**
+ * The ask ladder, cheapest first, as numbers.
+ *
+ * The engine needs the whole ladder to answer the only question that makes an
+ * arbitrage real: what does the average price become for the size we would
+ * actually take. A single best-ask price is not a price for any size.
+ */
+function askLadder(levels: Array<{ price: string; size: string }>): Array<{ price: number; size: number }> {
+  const out: Array<{ price: number; size: number }> = [];
   for (const level of levels) {
     const price = Number(level.price);
     const size = Number(level.size);
     if (!Number.isFinite(price) || price <= 0 || price > 1) continue;
     if (!Number.isFinite(size) || size <= 0) continue;
-    if (!best || price < best.price) best = { price, size };
+    out.push({ price, size });
   }
-  return best;
+  out.sort((a, b) => a.price - b.price);
+  return out.slice(0, ASK_LADDER_DEPTH);
 }
 
 export class PolymarketAdapter implements SourceAdapter {
@@ -621,7 +637,8 @@ export class PolymarketAdapter implements SourceAdapter {
     for (const entry of capped) {
       const book = bookByToken.get(entry.tokenId);
       if (!book) continue;
-      const ask = bestAsk(book.asks ?? []);
+      const ladder = askLadder(book.asks ?? []);
+      const ask = ladder[0] ?? null;
       if (!ask) continue; // no tradeable ask => cannot take a position
 
       const { market, event } = entry;
@@ -675,6 +692,9 @@ export class PolymarketAdapter implements SourceAdapter {
             feeType: market.feeType ?? null,
             volumeUsd: entry.volumeUsd,
             outcomes: entry.declared,
+            // The ask ladder, cheapest first: the engine walks it to answer what
+            // the average price becomes for the size we would actually take.
+            askLevels: ladder,
             // A per-map market is tagged so the engine gates it on displayed
             // liquidity (no traded volume is published) and keys it by map.
             ...(entry.mapNumber !== undefined

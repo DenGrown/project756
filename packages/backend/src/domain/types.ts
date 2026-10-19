@@ -233,6 +233,32 @@ export interface ArbitrageLeg {
 
 export type ValidationStatus = 'unverified' | 'candidate' | 'validated' | 'rejected';
 
+/**
+ * Size-aware view of a basket that has exactly one contract leg.
+ *
+ * The quoted ROI is a top-of-book number and holds only for a size the book can
+ * fill. This walks the contract leg's published ladder and answers what the
+ * operator actually needs: the ROI at a realistic size, and the largest budget
+ * whose average price still leaves the basket positive. Absent when the venue
+ * published no ladder, instead of guessing depth it never showed.
+ */
+export interface SizeCheck {
+  /** The contract leg the ladder belongs to. */
+  sourceId: SourceId;
+  /** Size the probe ROI was computed for. */
+  probeUsd: number;
+  /** ROI at the probe size, null when the book is thinner than the probe. */
+  probeRoiPercent: number | null;
+  /** Volume-weighted contract price at the probe size. */
+  probeAveragePrice: number | null;
+  /** Break-even price of the contract leg, above which the basket loses. */
+  priceLimit: number;
+  /** Largest total budget that still leaves the basket positive. */
+  maxBudgetUsd: number | null;
+  /** Largest notional on the contract leg at that budget. */
+  maxContractUsd: number | null;
+}
+
 export type FreshnessStatus = 'fresh' | 'stale' | 'stale_source_down' | 'demo';
 
 /** An arbitrage opportunity as produced by the engine. */
@@ -246,6 +272,13 @@ export interface ArbitrageOpportunity {
   line: number | null;
 
   legs: ArbitrageLeg[];
+
+  /**
+   * Size-aware pricing of the contract leg (ROI at a realistic size and the
+   * largest budget that stays positive). Null when there is no contract leg or
+   * the venue published no ladder. See engine/depth.ts.
+   */
+  sizeCheck?: SizeCheck | null;
 
   /** Sum of 1/odds across legs. < 1 means a theoretical arb exists. */
   impliedProbabilitySum: number;

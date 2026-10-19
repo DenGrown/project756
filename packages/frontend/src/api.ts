@@ -84,6 +84,20 @@ export interface ArbitrageOpportunity {
   marketType: string;
   line: number | null;
   legs: ArbitrageLeg[];
+  /**
+   * Size-aware pricing of the contract leg: the ROI at a realistic size and the
+   * largest budget the published ladder still supports at a profit. Absent when
+   * the venue published no ladder.
+   */
+  sizeCheck?: {
+    sourceId: string;
+    probeUsd: number;
+    probeRoiPercent: number | null;
+    probeAveragePrice: number | null;
+    priceLimit: number;
+    maxBudgetUsd: number | null;
+    maxContractUsd: number | null;
+  } | null;
   impliedProbabilitySum: number;
   grossRoiPercent: number;
   netRoiPercent: number | null;

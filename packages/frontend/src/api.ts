@@ -48,6 +48,8 @@ export interface ArbitrageLeg {
   volumeUsd: number | null;
   /** All-in price per contract (quoted price + modelled taker fee), 0..1. */
   effectivePrice: number | null;
+  /** Published ask ladder (cheapest first) for a Polymarket leg, when available. */
+  askLevels?: Array<{ price: number; size: number }> | null;
   observedAt: string;
   isDemo: boolean;
   selectionReason: string;

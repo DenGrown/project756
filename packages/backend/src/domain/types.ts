@@ -223,6 +223,12 @@ export interface ArbitrageLeg {
    * bookmaker legs.
    */
   effectivePrice: number | null;
+  /**
+   * Published ask ladder for this leg, cheapest first, when the venue showed one
+   * (Polymarket). Lets the UI draw the order book and answer "what is the average
+   * price for this size" instead of only the best ask.
+   */
+  askLevels?: Array<{ price: number; size: number }> | null;
   observedAt: string;
   isDemo: boolean;
   /** Clickable deep link to this leg's event on the venue. */

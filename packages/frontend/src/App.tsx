@@ -17,6 +17,7 @@ import CollapsePanel from './components/CollapsePanel';
 import DataPanel from './components/DataPanel';
 import FiltersPanel, { DEFAULT_FILTERS } from './components/FiltersPanel';
 import ArbRow from './components/ArbRow';
+import ArbDetail from './components/ArbDetail';
 import HistoryTable from './components/HistoryTable';
 import type { Filters, PairType } from './components/FiltersPanel';
 
@@ -136,7 +137,8 @@ export default function App() {
     setHidden((current) => new Set(current).add(id));
   }, []);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const [openCalc, setOpenCalc] = useState<string | null>(null);
+  /** Combination whose detail sheet (order book, volumes, sizing) is open. */
+  const [detailId, setDetailId] = useState<string | null>(null);
   /** Floors reported by the API; the UI re-applies them when it sorts/filters. */
   const [thresholds, setThresholds] = useState<EngineThresholds>(DEFAULT_THRESHOLDS);
 
@@ -326,6 +328,21 @@ export default function App() {
   );
   /** The dataset the filters/search/sort + history operate on for the active tab. */
   const baseOpportunities = tab === 'live' ? liveOpportunities : prematchOpportunities;
+
+  /** Combination whose detail sheet is open; kept by id so live updates flow in. */
+  const detailOpp = useMemo(
+    () => (detailId ? opportunities.find((o) => o.id === detailId) ?? null : null),
+    [opportunities, detailId],
+  );
+
+  useEffect(() => {
+    if (!detailId) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDetailId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [detailId]);
 
   /** Newest live price: the smallest price age across live rows, when known. */
   const liveFreshness = useMemo(() => {
@@ -629,6 +646,7 @@ export default function App() {
                 </div>
               )}
 
+              <div className="cards-grid">
               {filtered.slice(0, visibleCount).map((opp) => (
                 <ArbRow
                   key={opp.id}
@@ -637,8 +655,7 @@ export default function App() {
                   venueLabel={venueLabel}
                   venueUrl={venueUrl}
                   minVolumeUsd={thresholds.minPredictionMarketVolumeUsd}
-                  open={openCalc === opp.id}
-                  onToggle={() => setOpenCalc(openCalc === opp.id ? null : opp.id)}
+                  onOpen={() => setDetailId(opp.id)}
                   isFavorite={favorites.has(opp.id)}
                   onFavorite={() => toggleFavorite(opp.id)}
                   onHide={() => hideRow(opp.id)}
@@ -654,6 +671,7 @@ export default function App() {
                   )}
                 </div>
               )}
+              </div>
             </div>
           </CollapsePanel>}
 
@@ -728,6 +746,14 @@ export default function App() {
           {tab === 'sources' && <SourceDetail sources={sources} onRestart={restartCollector} />}
         </div>
       </main>
+
+      {detailOpp && (
+        <ArbDetail
+          opp={detailOpp}
+          venueLabel={venueLabel}
+          onClose={() => setDetailId(null)}
+        />
+      )}
     </div>
   );
 }

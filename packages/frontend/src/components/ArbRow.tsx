@@ -1,4 +1,4 @@
-import type { ArbitrageOpportunity } from '../api';
+﻿import type { ArbitrageOpportunity } from '../api';
 
 interface Props {
   opp: ArbitrageOpportunity;
@@ -8,8 +8,8 @@ interface Props {
   venueUrl?: (id: string) => string | null;
   /** Traded-volume floor the engine enforces on prediction markets (USD). */
   minVolumeUsd?: number;
-  open: boolean;
-  onToggle: () => void;
+  /** Open the detail sheet (order book, volumes, sizing). */
+  onOpen: () => void;
   /** Starred by the operator (persisted in localStorage). */
   isFavorite?: boolean;
   onFavorite?: () => void;
@@ -80,8 +80,7 @@ export default function ArbRow({
   venueLabel,
   venueUrl,
   minVolumeUsd,
-  open,
-  onToggle,
+  onOpen,
   isFavorite = false,
   onFavorite,
   onHide,
@@ -89,25 +88,32 @@ export default function ArbRow({
   // A basket (1X2 / 12) is a contract product too, even though its market type
   // is match_winner / match_winner_no_draw. Decide from the legs, not the type.
   const isContract = opp.legs.some((leg) => leg.oddsType === 'contract_price');
-  // A basket (1X2 / 12 / per-map winner) is a contract product even though its
-  // market type says which covering set it is.
-  const isBasket = opp.marketType === 'match_winner'
-    || opp.marketType === 'match_winner_no_draw'
-    || opp.marketType === 'map_winner';
   const roiClass = opp.grossRoiPercent < 0 ? 'neg' : opp.grossRoiPercent < 1 ? 'low' : '';
   const isLoss = opp.grossRoiPercent < 0;
   const rulesConfirmed = opp.validationStatus === 'confirmed';
   /** How long this combination has already held (stable across cycles). */
   const heldFor = formatLifetime(opp.detectedAt);
   const countdown = formatCountdown(opp);
-  const formula = !isContract
-    ? 'ROI = (1 / Σ(1/K) − 1) × 100%'
-    : isBasket
-      ? 'ROI = (выплата / Σ цен исходов − 1) × 100%'
-      : 'ROI = (payout / (YES ask + NO ask) − 1) × 100%';
 
   return (
-    <div className={`row ${opp.isDemo ? 'is-demo' : ''} ${isLoss ? 'is-loss' : ''}`}>
+    <div
+      className={`row ${opp.isDemo ? 'is-demo' : ''} ${isLoss ? 'is-loss' : ''}`}
+      role="button"
+      tabIndex={0}
+      onClick={(event) => {
+        // Links and action buttons keep their own behaviour; anywhere else the
+        // card opens the detail sheet, like the reference.
+        const target = event.target as HTMLElement;
+        if (target.closest('a, button, code')) return;
+        onOpen();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onOpen();
+        }
+      }}
+    >
       {/* ---- event ---- */}
       <div className="r-event">
         <div className="ev-tags">
@@ -256,128 +262,10 @@ export default function ArbRow({
             Скрыть ×
           </button>
         )}
-        <button className="btn calc" onClick={onToggle}>
-          {open ? 'Скрыть расчёт' : 'Расчёт'}
+        <button className="btn calc" onClick={onOpen}>
+          Подробнее
         </button>
       </div>
-
-      {/* ---- calculation ---- */}
-      {open && (
-        <div className="calc-drawer">
-          <div className="calc-row">
-            <span>Формула</span>
-            <span>{formula}</span>
-          </div>
-          <div className="calc-row">
-            <span>{isContract ? 'Сумма затрат (S)' : 'Сумма вероятностей (S)'}</span>
-            <span>{opp.impliedProbabilitySum.toFixed(6)}</span>
-          </div>
-          {opp.legs.map((leg) => (
-            <div className="calc-row" key={`calc-${leg.outcomeId}`}>
-              <span>
-                {isContract
-                  ? `${leg.outcomeLabel} @ ${leg.quote.toFixed(4)} · ${venueLabel(leg.sourceId)}`
-                  : `1/${leg.quote.toFixed(2)} · ${venueLabel(leg.sourceId)}`}
-              </span>
-              <span>
-                {isContract
-                  ? `ставка ${leg.stake.toFixed(2)}`
-                  : leg.decimalOdds
-                    ? (1 / leg.decimalOdds).toFixed(6)
-                    : '—'}
-              </span>
-            </div>
-          ))}
-          <div className="calc-row">
-            <span>Теоретический ROI</span>
-            <span>{opp.grossRoiPercent.toFixed(3)}%</span>
-          </div>
-          {opp.legs.some((leg) => leg.oddsType === 'contract_price') && (
-            <div className="calc-row">
-              <span>Оборот рынка предкшенов</span>
-              <span>
-                {opp.legs
-                  .filter((leg) => leg.oddsType === 'contract_price')
-                  .map((leg) => `${venueLabel(leg.sourceId)}: ${
-                    leg.volumeUsd === null ? 'не публикуется' : usdVolume(leg.volumeUsd)
-                  }`)
-                  .join(' · ')}
-                {minVolumeUsd !== undefined && ` · порог ${usdVolume(minVolumeUsd)}`}
-              </span>
-            </div>
-          )}
-          <div className="calc-row">
-            <span>Net ROI после комиссий</span>
-            <span>{opp.netRoiPercent === null ? 'неизвестно' : `${opp.netRoiPercent.toFixed(3)}%`}</span>
-          </div>
-          <div className="calc-row">
-            <span>Бюджет</span>
-            <span>{money(opp.budgetUsed, opp.currency)}</span>
-          </div>
-          <div className="calc-row">
-            <span>Выплата при покрытии</span>
-            <span>{money(opp.theoreticalPayout, opp.currency)}</span>
-          </div>
-          <div className="calc-row">
-            <span>Теоретическая прибыль</span>
-            <span>{money(opp.theoreticalProfit, opp.currency)}</span>
-          </div>
-          <div className="calc-row">
-            <span>После округления ставок</span>
-            <span>
-              {opp.roundedProfit === null ? '—' : money(opp.roundedProfit, opp.currency)}
-            </span>
-          </div>
-          <div className="calc-row">
-            <span>Статус проверки правил</span>
-            <span>{rulesConfirmed ? 'подтверждены' : 'не подтверждены'}</span>
-          </div>
-          <div className="calc-row">
-            <span>Свежесть</span>
-            <span>{opp.freshnessStatus}</span>
-          </div>
-          {opp.hasTimeSkew && (
-            <div className="calc-row">
-              <span>Рассинхрон времени котировок</span>
-              <span>превышен</span>
-            </div>
-          )}
-          {opp.sizeCheck && (
-            <>
-              <div className="calc-row">
-                <span>Средняя цена на {money(opp.sizeCheck.probeUsd, opp.currency)} ({opp.sizeCheck.sourceId})</span>
-                <span>
-                  {opp.sizeCheck.probeAveragePrice === null
-                    ? 'стакан тоньше'
-                    : opp.sizeCheck.probeAveragePrice.toFixed(4)}
-                </span>
-              </div>
-              <div className="calc-row">
-                <span>ROI на {money(opp.sizeCheck.probeUsd, opp.currency)}</span>
-                <span>
-                  {opp.sizeCheck.probeRoiPercent === null
-                    ? 'не набирается'
-                    : `${opp.sizeCheck.probeRoiPercent.toFixed(2)}%`}
-                </span>
-              </div>
-              <div className="calc-row">
-                <span>Максимальный размер (средняя ≤ {opp.sizeCheck.priceLimit.toFixed(4)})</span>
-                <span>
-                  {opp.sizeCheck.maxBudgetUsd === null
-                    ? '—'
-                    : money(opp.sizeCheck.maxBudgetUsd, opp.currency)}
-                </span>
-              </div>
-            </>
-          )}
-
-          <div className={`calc-note ${opp.isPreliminary ? 'warn' : ''}`}>
-            {opp.notes.map((note, i) => (
-              <div key={i}>— {note}</div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

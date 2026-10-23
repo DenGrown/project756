@@ -73,19 +73,38 @@ export default function ArbDetail({ opp, venueLabel, onClose }: Props) {
 
   const levels = useMemo(() => {
     if (!bookLeg?.askLevels) return [];
-    let cumulative = 0;
     return bookLeg.askLevels.map((level) => {
       const notional = level.price * level.size;
-      cumulative += notional;
       const allIn = level.price + feeRate * level.price * (1 - level.price);
       const roi = otherCost === null ? null : (1 / (otherCost + allIn) - 1) * 100;
-      return { ...level, notional, cumulative, roi, allIn };
+      return { ...level, notional, roi, allIn };
     });
   }, [bookLeg, otherCost, feeRate]);
 
-  const totalNotional = levels.length > 0 ? levels[levels.length - 1]!.cumulative : 0;
+  const totalNotional = levels.reduce((sum, level) => sum + level.notional, 0);
   const bestLevel = levels[0] ?? null;
-  const probe = opp.sizeCheck;
+
+  /*
+   * The reference quotes the size available at a target ROI ("при ROI >= 0.5%").
+   * Walk the ladder until the all-in price stops meeting it, and report both the
+   * notional and the taker fee inside that notional.
+   */
+  const TARGET_ROI = 0.005;
+  const atTarget = useMemo(() => {
+    if (otherCost === null) return null;
+    const limit = 1 / (1 + TARGET_ROI) - otherCost;
+    let notional = 0;
+    let fee = 0;
+    for (const level of levels) {
+      if (level.allIn > limit) break;
+      notional += level.notional;
+      fee += (level.allIn - level.price) * level.size;
+    }
+    return { notional, fee };
+  }, [levels, otherCost]);
+
+  const legsAgeSeconds = (leg: ArbitrageLeg): number =>
+    Math.max(0, Math.round((Date.now() - Date.parse(leg.observedAt)) / 1000));
 
   const profit = opp.theoreticalProfit;
   const roi = opp.netRoiPercent ?? opp.grossRoiPercent;
@@ -114,36 +133,49 @@ export default function ArbDetail({ opp, venueLabel, onClose }: Props) {
           <button type="button" className="arb-modal-close" onClick={onClose} aria-label="Закрыть">×</button>
         </div>
 
+        <section className="arb-legs-chips">
+          {opp.legs.map((leg) => (
+            <div className="arb-leg-chip" key={`chip-${leg.outcomeId}`}>
+              <span className="chip-mark" aria-hidden>{venueLabel(leg.sourceId).slice(0, 1)}</span>
+              <div>
+                <b>{venueLabel(leg.sourceId)} · {leg.outcomeLabel}</b>
+                <small>
+                  {leg.oddsType === 'contract_price'
+                    ? `цена ${cents(leg.quote)}`
+                    : `кэф ${leg.quote.toFixed(3)}`}
+                  {' · '}{legsAgeSeconds(leg)} с назад
+                </small>
+              </div>
+            </div>
+          ))}
+        </section>
+
         {bookLeg && (
           <section className="arb-book">
             <h3>
               Стакан {venueLabel(bookLeg.sourceId)} · {bookLeg.outcomeLabel.toUpperCase()}
-              {feeRate > 0 && <span className="muted"> · ROI с комиссией {((feeRate) * 100).toFixed(0)}%·p·(1−p)</span>}
             </h3>
             <table>
               <thead>
                 <tr>
                   <th>Цена</th>
-                  <th>Размер, долей</th>
-                  <th>Сумма</th>
-                  <th>Накопительно</th>
-                  <th>ROI входа</th>
+                  <th>Доли</th>
+                  <th>USD</th>
                 </tr>
               </thead>
               <tbody>
-                {levels.map((level, index) => (
-                  <tr key={`${level.price}-${index}`} className={index === 0 ? 'top' : ''}>
-                    <td>{cents(level.price)}</td>
-                    <td>{level.size.toLocaleString('en-US', { maximumFractionDigits: 2 })}</td>
-                    <td>{usd(level.notional)}</td>
-                    <td>{usd(level.cumulative)}</td>
-                    <td className={level.roi !== null && level.roi > 0 ? 'pos' : ''}>
-                      {level.roi === null ? '—' : `${level.roi > 0 ? '+' : ''}${level.roi.toFixed(2)}%`}
-                    </td>
-                  </tr>
-                ))}
+                {levels.map((level, index) => {
+                  const bad = level.roi !== null && level.roi < TARGET_ROI * 100;
+                  return (
+                    <tr key={`${level.price}-${index}`} className={index === 0 ? 'best' : bad ? 'bad' : ''}>
+                      <td>{cents(level.price)}</td>
+                      <td>{level.size.toFixed(2)}</td>
+                      <td>{usd(level.notional)}</td>
+                    </tr>
+                  );
+                })}
                 {levels.length === 0 && (
-                  <tr><td colSpan={5} className="muted">Стакан не опубликован</td></tr>
+                  <tr><td colSpan={3} className="muted">Стакан не опубликован</td></tr>
                 )}
               </tbody>
             </table>
@@ -154,14 +186,13 @@ export default function ArbDetail({ opp, venueLabel, onClose }: Props) {
                 </span>
               )}
               <span>Всего в полученном стакане: {usd(totalNotional)}</span>
-              {probe && (
+              {atTarget && atTarget.notional > 0 && (
                 <span>
-                  При {usd(probe.probeUsd)}: средняя{' '}
-                  {probe.probeAveragePrice === null ? '—' : cents(probe.probeAveragePrice)} →{' '}
-                  {probe.probeRoiPercent === null ? 'стакан тоньше' : `${probe.probeRoiPercent.toFixed(2)}%`}
-                  {' · '}максимум {probe.maxBudgetUsd === null ? '—' : usd(probe.maxBudgetUsd)}
+                  На {venueLabel(bookLeg.sourceId)} при ROI ≥ 0.5%: {usd(atTarget.notional)}
+                  {' '}+ комиссия {usd(atTarget.fee)}
                 </span>
               )}
+              <span className="muted-line">Обновлён {legsAgeSeconds(bookLeg)} с назад</span>
             </div>
           </section>
         )}

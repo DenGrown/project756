@@ -531,6 +531,20 @@ export async function buildServer(
         disconnected: health.filter((h) => h.status === 'disconnected').length,
       },
       retentionHours: config.scheduler.retentionHours,
+      /*
+       * The engine's active switches, so an empty list can be explained without
+       * guessing: "0 rows" is expected when diagnostics are off and nothing is
+       * profitable right now, and a bug otherwise.
+       */
+      engine: {
+        includeNonArbitrage: config.engine.includeNonArbitrage,
+        diagnosticFloorRoiPercent: config.engine.diagnosticFloorRoiPercent,
+        minGrossRoiPercent: config.engine.minGrossRoiPercent,
+        requirePredictionVolume: config.engine.requirePredictionVolume,
+        minPredictionMarketVolumeUsd: config.engine.minPredictionMarketVolumeUsd,
+        requireLiquidity: config.engine.requireLiquidity,
+        depthProbeUsd: config.engine.depthProbeUsd,
+      },
     });
   });
 

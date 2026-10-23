@@ -311,7 +311,10 @@ export interface ArbitrageOpportunity {
   hasTimeSkew: boolean;
 
   isDemo: boolean;
+  /** When this combination was first seen. Stable across cycles while it lasts. */
   detectedAt: string;
+  /** When the engine last produced it. Lets the UI show "обновлено N с назад". */
+  lastSeenAt?: string;
   updatedAt: string;
   /** Human-readable explanation of how this number was produced. */
   notes: string[];

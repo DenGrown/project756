@@ -10,10 +10,48 @@ interface Props {
   minVolumeUsd?: number;
   open: boolean;
   onToggle: () => void;
+  /** Starred by the operator (persisted in localStorage). */
+  isFavorite?: boolean;
+  onFavorite?: () => void;
+  /** Hide this combination until the page is reloaded. */
+  onHide?: () => void;
 }
 
 function money(value: number, currency: string): string {
   return `${value.toFixed(2)} ${currency}`;
+}
+
+/** Copy a number to the clipboard, so "ставить 275.86" is one click. */
+async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // Older browsers / insecure origins: fall back to a hidden textarea.
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    try { document.execCommand('copy'); } catch { /* ignore */ }
+    document.body.removeChild(area);
+  }
+}
+
+/** "через 57 мин 43 с" until kickoff, or "LIVE" when it is in play. */
+function formatCountdown(opp: ArbitrageOpportunity): string | null {
+  if (opp.isLive) return null;
+  if (!opp.startTime) return null;
+  const left = Date.parse(opp.startTime) - Date.now();
+  if (!Number.isFinite(left) || left <= 0) return null;
+  const totalSeconds = Math.floor(left / 1000);
+  const days = Math.floor(totalSeconds / 86_400);
+  const hours = Math.floor((totalSeconds % 86_400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (days > 0) return `${days} д ${hours} ч`;
+  if (hours > 0) return `${hours} ч ${minutes} мин`;
+  return `${minutes} мин ${seconds} с`;
 }
 
 /**
@@ -36,7 +74,18 @@ function formatLifetime(iso: string): string {
   return minutes > 0 ? `${minutes} мин ${seconds} с` : `${seconds} с`;
 }
 
-export default function ArbRow({ opp, delta, venueLabel, venueUrl, minVolumeUsd, open, onToggle }: Props) {
+export default function ArbRow({
+  opp,
+  delta,
+  venueLabel,
+  venueUrl,
+  minVolumeUsd,
+  open,
+  onToggle,
+  isFavorite = false,
+  onFavorite,
+  onHide,
+}: Props) {
   // A basket (1X2 / 12) is a contract product too, even though its market type
   // is match_winner / match_winner_no_draw. Decide from the legs, not the type.
   const isContract = opp.legs.some((leg) => leg.oddsType === 'contract_price');
@@ -48,6 +97,9 @@ export default function ArbRow({ opp, delta, venueLabel, venueUrl, minVolumeUsd,
   const roiClass = opp.grossRoiPercent < 0 ? 'neg' : opp.grossRoiPercent < 1 ? 'low' : '';
   const isLoss = opp.grossRoiPercent < 0;
   const rulesConfirmed = opp.validationStatus === 'confirmed';
+  /** How long this combination has already held (stable across cycles). */
+  const heldFor = formatLifetime(opp.detectedAt);
+  const countdown = formatCountdown(opp);
   const formula = !isContract
     ? 'ROI = (1 / Σ(1/K) − 1) × 100%'
     : isBasket
@@ -67,7 +119,10 @@ export default function ArbRow({ opp, delta, venueLabel, venueUrl, minVolumeUsd,
         <div className="ev-name" title={opp.eventTitle}>
           {opp.eventTitle}
         </div>
-        <div className="ev-lifetime">Живёт <b>{formatLifetime(opp.detectedAt)}</b></div>
+        <div className="ev-lifetime">
+          Живёт <b>{heldFor}</b>
+          {countdown && <> · до начала <b>{countdown}</b></>}
+        </div>
       </div>
 
       {/* ---- legs ---- */}
@@ -140,6 +195,14 @@ export default function ArbRow({ opp, delta, venueLabel, venueUrl, minVolumeUsd,
                 {leg.oddsType === 'contract_price' ? (1 / leg.quote).toFixed(3) : leg.quote.toFixed(3)}
                 <span className="unit">{leg.oddsType === 'contract_price'
                   ? 'экв. коэффициент' : 'десятичный коэффициент'}</span>
+                <button
+                  type="button"
+                  className="leg-stake"
+                  title="Сколько поставить на это плечо. Нажмите, чтобы скопировать число."
+                  onClick={() => void copyText(leg.stake.toFixed(2))}
+                >
+                  ставить <b>{leg.stake.toFixed(2)}</b> {opp.currency}
+                </button>
               </div>
             </div>
           );
@@ -157,6 +220,10 @@ export default function ArbRow({ opp, delta, venueLabel, venueUrl, minVolumeUsd,
             </span>
           )}
         </div>
+        <div className="roi-money">
+          {opp.theoreticalProfit > 0 ? '+' : ''}
+          {money(opp.theoreticalProfit, opp.currency)}
+        </div>
         <div className="roi-fresh">Свежие цены</div>
         {(opp.isPreliminary || !rulesConfirmed) && <div className="roi-warn">⚠ проверь</div>}
       </div>
@@ -172,6 +239,22 @@ export default function ArbRow({ opp, delta, venueLabel, venueUrl, minVolumeUsd,
         </div>
         {opp.hasTimeSkew && <span className="meta-line warn">рассинхрон времени</span>}
         <span className="spacer" />
+        {onFavorite && (
+          <button
+            type="button"
+            className={`btn ghost star ${isFavorite ? 'on' : ''}`}
+            onClick={onFavorite}
+            aria-pressed={isFavorite}
+            title={isFavorite ? 'Убрать из избранного' : 'Добавить в избранное'}
+          >
+            {isFavorite ? '★ В избранном' : '☆ В избранное'}
+          </button>
+        )}
+        {onHide && (
+          <button type="button" className="btn ghost" onClick={onHide} title="Скрыть это совпадение">
+            Скрыть ×
+          </button>
+        )}
         <button className="btn calc" onClick={onToggle}>
           {open ? 'Скрыть расчёт' : 'Расчёт'}
         </button>

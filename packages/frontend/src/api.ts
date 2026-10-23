@@ -121,6 +121,8 @@ export interface ArbitrageOpportunity {
   hasTimeSkew: boolean;
   isDemo: boolean;
   detectedAt: string;
+  /** Last cycle that produced this row; drives "обновлено N с назад". */
+  lastSeenAt?: string;
   updatedAt: string;
   notes: string[];
 }

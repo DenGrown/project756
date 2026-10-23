@@ -14,16 +14,55 @@ import Sidebar, { type Tab } from './components/Sidebar';
 import TopBar from './components/TopBar';
 import CollapsePanel from './components/CollapsePanel';
 import DataPanel from './components/DataPanel';
-import FiltersPanel from './components/FiltersPanel';
+import FiltersPanel, { DEFAULT_FILTERS } from './components/FiltersPanel';
 import ArbRow from './components/ArbRow';
 import HistoryTable from './components/HistoryTable';
-import type { Filters } from './components/FiltersPanel';
+import type { Filters, PairType } from './components/FiltersPanel';
 
 type SortKey = 'roi' | 'freshness' | 'confidence';
 
 /** Venues whose odds come from a browser session rather than an official API. */
 const SESSION_SOURCES = new Set(['riobet', 'duel', 'bcgame', 'roobet', 'gamdom']);
 const PAGE_SIZE = 12;
+
+/** localStorage-backed sets for the star and the hide action. */
+function loadIdSet(key: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveIdSet(key: string, ids: Set<string>): void {
+  try {
+    localStorage.setItem(key, JSON.stringify([...ids]));
+  } catch {
+    // Private mode or a full quota: the star is a convenience, never a failure.
+  }
+}
+
+/**
+ * Which two kinds of venue a row joins. Mirrors the reference scanner's
+ * "Тип вилок": БК+БК, БК+Polymarket, БК+Kalshi, Polymarket+Kalshi.
+ */
+function pairTypeOf(row: { legs: Array<{ sourceId: string; oddsType: string }> }): PairType {
+  const kinds = new Set<'book' | 'pm' | 'kalshi'>();
+  for (const leg of row.legs) {
+    if (leg.oddsType === 'contract_price') {
+      kinds.add(leg.sourceId === 'kalshi' ? 'kalshi' : 'pm');
+    } else {
+      kinds.add('book');
+    }
+  }
+  if (kinds.size !== 2) return 'all';
+  if (kinds.has('book') && kinds.has('pm')) return 'book-polymarket';
+  if (kinds.has('book') && kinds.has('kalshi')) return 'book-kalshi';
+  if (kinds.has('pm') && kinds.has('kalshi')) return 'pm-kalshi';
+  return 'book-book';
+}
 
 /** Short badge label for a venue id. */
 function venueLabel(id: string): string {
@@ -67,12 +106,24 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('prematch');
   const [sort, setSort] = useState<SortKey>('roi');
   const [query, setQuery] = useState('');
-  const [filters, setFilters] = useState<Filters>({
-    sports: [],
-    sources: [],
-    minRoi: 0,
-    sessionOnly: false,
-  });
+  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
+  const [favorites, setFavorites] = useState<Set<string>>(() => loadIdSet('p756:favorites'));
+  const [hidden, setHidden] = useState<Set<string>>(() => loadIdSet('p756:hidden'));
+
+  useEffect(() => saveIdSet('p756:favorites', favorites), [favorites]);
+  useEffect(() => saveIdSet('p756:hidden', hidden), [hidden]);
+
+  const toggleFavorite = useCallback((id: string) => {
+    setFavorites((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const hideRow = useCallback((id: string) => {
+    setHidden((current) => new Set(current).add(id));
+  }, []);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [openCalc, setOpenCalc] = useState<string | null>(null);
   /** Floors reported by the API; the UI re-applies them when it sorts/filters. */
@@ -280,10 +331,24 @@ export default function App() {
       // A trade that is profitable before taker fees but negative after them is
       // not an opportunity, so the slider compares the fee-adjusted figure.
       const roi = o.netRoiPercent ?? o.grossRoiPercent;
+      if (hidden.has(o.id)) return false;
+      if (filters.favoritesOnly && !favorites.has(o.id)) return false;
       if (q && !o.eventTitle.toLowerCase().includes(q) && !o.sport.toLowerCase().includes(q)) {
         return false;
       }
       if (roi < filters.minRoi) return false;
+      if (filters.stage === 'live' && !o.isLive) return false;
+      if (filters.stage === 'prematch' && o.isLive) return false;
+      if (filters.pairType !== 'all' && pairTypeOf(o) !== filters.pairType) return false;
+      /*
+       * "Confirmed for N seconds" reads the stable first-seen time, not the
+       * price age: an arb that just appeared has fresh prices but no proof that
+       * it lasts long enough to act on.
+       */
+      if (filters.confirmSeconds > 0) {
+        const heldFor = (Date.now() - Date.parse(o.detectedAt)) / 1000;
+        if (!Number.isFinite(heldFor) || heldFor < filters.confirmSeconds) return false;
+      }
       if (filters.sports.length && !filters.sports.includes(o.sport)) return false;
       if (
         filters.sources.length &&
@@ -315,7 +380,7 @@ export default function App() {
     });
 
     return rows;
-  }, [baseOpportunities, query, filters, sort, thresholds]);
+  }, [baseOpportunities, query, filters, sort, thresholds, favorites, hidden]);
 
   const totals = useMemo(() => ({ total: filtered.length }), [filtered]);
   const actualArbs = useMemo(
@@ -345,6 +410,12 @@ export default function App() {
     () => [...new Set(baseOpportunities.map((o) => o.sport))].sort(),
     [baseOpportunities],
   );
+  /** How many current rows each sport has, for the chip counters. */
+  const sportCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const row of baseOpportunities) counts[row.sport] = (counts[row.sport] ?? 0) + 1;
+    return counts;
+  }, [baseOpportunities]);
   const sourcesPresent = useMemo(
     () => [...new Set(baseOpportunities.flatMap((o) => o.legs.map((l) => l.sourceId)))].sort(),
     [baseOpportunities],
@@ -468,11 +539,10 @@ export default function App() {
               filters={filters}
               onChange={setFilters}
               sports={sportsPresent}
+              sportCounts={sportCounts}
               sources={sourcesPresent}
               sourceLabels={venueLabel}
-              onReset={() =>
-                setFilters({ sports: [], sources: [], minRoi: 0, sessionOnly: false })
-              }
+              onReset={() => setFilters(DEFAULT_FILTERS)}
             />
           )}
 
@@ -551,6 +621,9 @@ export default function App() {
                   minVolumeUsd={thresholds.minPredictionMarketVolumeUsd}
                   open={openCalc === opp.id}
                   onToggle={() => setOpenCalc(openCalc === opp.id ? null : opp.id)}
+                  isFavorite={favorites.has(opp.id)}
+                  onFavorite={() => toggleFavorite(opp.id)}
+                  onHide={() => hideRow(opp.id)}
                 />
               ))}
               {filtered.length > PAGE_SIZE && (

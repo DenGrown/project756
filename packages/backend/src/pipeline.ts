@@ -57,6 +57,13 @@ export class Pipeline {
   private lastPersistAt = 0;
   /** Old odds-history rows are dropped once an hour, never on every cycle. */
   private lastHistoryPruneAt = 0;
+  /**
+   * opportunity id -> when it was first seen. The engine rebuilds opportunities
+   * every cycle with a fresh timestamp, so without this the UI could not tell a
+   * signal that has held for three minutes from one that just appeared - and
+   * "confirm after N seconds" would be impossible.
+   */
+  private firstSeen = new Map<string, string>();
 
   constructor() {
     runMigrations();
@@ -494,6 +501,23 @@ export class Pipeline {
 
       this.state.quotes = quotes;
       this.state.events = matching.events;
+
+      /*
+       * Keep the first-seen time for every opportunity that is still live. The
+       * engine stamps every row with "now", which is correct for a single run
+       * but useless for "this arb has held for two minutes". Rebuilding the map
+       * from the current rows also keeps it from growing.
+       */
+      const seenAt = new Date().toISOString();
+      const firstSeen = new Map<string, string>();
+      for (const opportunity of engine.opportunities) {
+        const first = this.firstSeen.get(opportunity.id) ?? seenAt;
+        firstSeen.set(opportunity.id, first);
+        opportunity.detectedAt = first;
+        opportunity.lastSeenAt = seenAt;
+      }
+      this.firstSeen = firstSeen;
+
       this.state.opportunities = engine.opportunities;
       this.state.lastRun = stats;
       if (hubBatches !== undefined) this.lastHubBatches = hubBatches;

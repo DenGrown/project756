@@ -83,11 +83,13 @@ export default function ArbDetail({ opp, venueLabel, onClose }: Props) {
 
   const totalNotional = levels.reduce((sum, level) => sum + level.notional, 0);
   const bestLevel = levels[0] ?? null;
+  /** Largest size on the ladder; every row's fill is its share of this. */
+  const maxShares = levels.reduce((max, level) => Math.max(max, level.size), 0);
 
-  /*
-   * The reference quotes the size available at a target ROI ("при ROI >= 0.5%").
-   * Walk the ladder until the all-in price stops meeting it, and report both the
-   * notional and the taker fee inside that notional.
+  /**
+   * Size available at the target ROI. The reference quotes it as "при ROI >=
+   * 0.5%": walk the ladder until the all-in price stops meeting that ROI and
+   * report the notional and the taker fee inside it.
    */
   const TARGET_ROI = 0.005;
   const atTarget = useMemo(() => {
@@ -166,8 +168,13 @@ export default function ArbDetail({ opp, venueLabel, onClose }: Props) {
               <tbody>
                 {levels.map((level, index) => {
                   const bad = level.roi !== null && level.roi < TARGET_ROI * 100;
+                  const volume = maxShares > 0 ? (level.size / maxShares) * 100 : 0;
                   return (
-                    <tr key={`${level.price}-${index}`} className={index === 0 ? 'best' : bad ? 'bad' : ''}>
+                    <tr
+                      key={`${level.price}-${index}`}
+                      className={`depth-level ${index === 0 ? 'depth-used' : bad ? 'depth-bad' : ''}`}
+                      style={{ ['--volume' as string]: `${volume.toFixed(1)}%` }}
+                    >
                       <td>{cents(level.price)}</td>
                       <td>{level.size.toFixed(2)}</td>
                       <td>{usd(level.notional)}</td>

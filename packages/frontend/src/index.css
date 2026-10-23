@@ -1066,3 +1066,21 @@ select.select, .field input[type="text"], .field input[type="number"] {
 /* the volume badge is a flex item inside .leg-main; without this it stretches
    to the full card width and looks like an input */
 .leg-main .leg-vol { align-self: flex-start; }
+
+/* depth bars: same mechanic as the reference - each row gets --volume (its
+   share of the largest size on the ladder) and the fill is anchored right.
+   Levels below the ROI threshold are tinted red; the used (best) level is
+   tinted with the accent, like tr.depth-used on the reference. */
+.arb-book tbody tr.depth-level {
+  background: linear-gradient(to left,
+    color-mix(in srgb, var(--red) 14%, transparent) var(--volume),
+    transparent var(--volume));
+}
+.arb-book tbody tr.depth-used {
+  background: linear-gradient(to left,
+    color-mix(in srgb, var(--accent) 26%, transparent) var(--volume),
+    transparent var(--volume));
+  color: #d8d2ff;
+}
+.arb-book tbody tr.depth-level:hover { filter: brightness(1.12); }
+.arb-book tbody tr td { background: transparent; }

@@ -10,8 +10,9 @@ import {
   type ProcessingRunStats,
   type SourceHealth,
 } from './api';
-import Sidebar, { type Tab } from './components/Sidebar';
-import TopBar from './components/TopBar';
+import type { Tab } from './components/Sidebar';
+import SiteHeader, { type Mode } from './components/SiteHeader';
+import SportTiles from './components/SportTiles';
 import CollapsePanel from './components/CollapsePanel';
 import DataPanel from './components/DataPanel';
 import FiltersPanel, { DEFAULT_FILTERS } from './components/FiltersPanel';
@@ -107,6 +108,16 @@ export default function App() {
   const [sort, setSort] = useState<SortKey>('roi');
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
+  const [mode, setMode] = useState<Mode>('novice');
+  /**
+   * «Новичок» shows only profitable combinations; «Pro» opens the diagnostic
+   * range so near-misses and losing coverage are visible, exactly like the
+   * reference scanner's mode switch.
+   */
+  const changeMode = useCallback((next: Mode) => {
+    setMode(next);
+    setFilters((current) => ({ ...current, minRoi: next === 'pro' ? -10 : 0 }));
+  }, []);
   const [favorites, setFavorites] = useState<Set<string>>(() => loadIdSet('p756:favorites'));
   const [hidden, setHidden] = useState<Set<string>>(() => loadIdSet('p756:hidden'));
 
@@ -495,24 +506,21 @@ export default function App() {
 
   return (
     <div className="app">
-      <Sidebar
-        sources={sources}
-        activeTab={tab}
+      <SiteHeader
+        tab={tab}
         onNavigate={setTab}
-        onToggleSource={(id) => toggleFilterList('sources', id)}
-        selectedSources={filters.sources}
+        mode={mode}
+        onMode={changeMode}
+        streaming={streaming}
+        running={loading || runningCycle}
+        onRefresh={onRunNow}
+        lastRun={lastRun}
         arbCount={arbCount}
         liveCount={liveOpportunities.length}
+        sourceCount={sources.length}
       />
 
-      <div className="main">
-        <TopBar
-          streaming={streaming}
-          running={loading || runningCycle}
-          onRefresh={onRunNow}
-          lastRun={lastRun}
-        />
-
+      <main className="main">
         <div className="scroll">
           {error && (
             <div className="banner">
@@ -533,6 +541,14 @@ export default function App() {
           </div>
 
           <DataPanel sources={sources} lastRun={lastRun} onRunNow={onRunNow} running={runningCycle} />
+
+          {(tab === 'prematch' || tab === 'live' || tab === 'history') && (
+            <SportTiles
+              rows={baseOpportunities}
+              selected={filters.sports}
+              onToggle={(sport) => toggleFilterList('sports', sport)}
+            />
+          )}
 
           {(tab === 'prematch' || tab === 'live' || tab === 'history') && (
             <FiltersPanel
@@ -709,7 +725,7 @@ export default function App() {
 
           {tab === 'sources' && <SourceDetail sources={sources} onRestart={restartCollector} />}
         </div>
-      </div>
+      </main>
     </div>
   );
 }

@@ -161,7 +161,8 @@ export default function ArbRow({
                   </span>
                 </div>
                 <span className="leg-outcome">
-                  {leg.outcomeLabel}{isContract && <span className="side">{leg.side.toUpperCase()}</span>}
+                  {leg.outcomeLabel}
+                  {isContract && <span className="side"> · {leg.side.toUpperCase()}</span>}
                 </span>
                 {leg.oddsType === 'contract_price' && (
                   <span className="leg-sub">

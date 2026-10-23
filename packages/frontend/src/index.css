@@ -760,3 +760,177 @@ select.select {
   background: var(--bg-2); border: 1px solid var(--line);
   color: var(--text); font-family: var(--font); font-size: 12px;
 }
+
+/* =========================================================================
+   Reference theme (web3betcan.com layout): blue-black canvas, violet accent,
+   rounded cards, tiles with signal counts. Applied on top of the terminal
+   styles so the secondary panels keep their dense tables.
+   ========================================================================= */
+:root {
+  --bg: #070b16;
+  --panel: #0c1424;
+  --panel-2: #101a2e;
+  --panel-3: #16223a;
+  --line: #1c2740;
+  --line-soft: #162034;
+  --text: #e6ecff;
+  --text-dim: #93a0bf;
+  --text-faint: #61708f;
+  --green: #2ee08b;
+  --green-dim: #1a8f5c;
+  --blue: #5b8cff;
+  --blue-dim: #2a4a80;
+  --red: #ff5c7a;
+  --amber: #ffb547;
+  --accent: #6c5ce7;
+  --accent-2: #8b7bff;
+}
+
+.app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+.main { flex: 1 1 auto; min-height: 0; }
+.scroll { padding: 16px 18px 30px; }
+
+/* ---------- header ---------- */
+.site-header {
+  flex: 0 0 auto;
+  background: linear-gradient(180deg, #0a1122 0%, #070b16 100%);
+  border-bottom: 1px solid var(--line);
+}
+.header-top { display: flex; align-items: center; gap: 14px; padding: 10px 18px; }
+.brand { display: flex; align-items: center; gap: 9px; }
+.brand-mark {
+  width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+  background: linear-gradient(135deg, #4b3bff, #8b7bff); color: #fff; font-weight: 700;
+  box-shadow: 0 4px 14px rgba(108, 92, 231, .35);
+}
+.brand-name { font-weight: 800; letter-spacing: 1.2px; font-size: 15px; }
+.brand-name span { color: var(--accent-2); }
+.mode-switch { display: flex; background: #0f1829; border: 1px solid var(--line); border-radius: 9px; padding: 2px; }
+.mode-btn {
+  background: transparent; border: 0; color: var(--text-dim);
+  padding: 5px 12px; border-radius: 7px; font-size: 12px; cursor: pointer;
+}
+.mode-btn.on { background: #263354; color: #fff; }
+.header-spacer { flex: 1 1 auto; }
+.currency-chip {
+  display: flex; gap: 4px; align-items: center;
+  padding: 6px 10px; border: 1px solid var(--line); border-radius: 9px;
+  font-size: 12px; color: var(--text-dim);
+}
+.currency-chip b { color: var(--text); }
+.site-nav { display: flex; gap: 6px; align-items: center; padding: 0 18px 10px; }
+.nav-tab {
+  display: flex; align-items: center; gap: 6px;
+  background: transparent; border: 1px solid transparent; color: var(--text-dim);
+  padding: 7px 14px; border-radius: 9px;
+  font-size: 11px; font-weight: 700; letter-spacing: .6px; cursor: pointer;
+}
+.nav-tab:hover { color: var(--text); background: #0f1829; }
+.nav-tab.on { background: var(--accent); color: #fff; box-shadow: 0 4px 14px rgba(108, 92, 231, .35); }
+.tab-count { background: rgba(255, 255, 255, .2); border-radius: 8px; padding: 0 6px; font-size: 10px; }
+.cycle-note { font-size: 11px; color: var(--text-faint); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { background: var(--accent-2); }
+
+/* ---------- sport tiles ---------- */
+.sport-tiles {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px; margin-bottom: 14px;
+}
+.sport-tile {
+  position: relative; min-height: 88px; padding: 12px;
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 2px;
+  text-align: left; cursor: pointer; color: var(--text);
+  border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+  background:
+    radial-gradient(120% 140% at 15% 0%, rgba(108, 92, 231, .35) 0%, rgba(16, 26, 46, 0) 55%),
+    linear-gradient(160deg, #16223a 0%, #0b1220 70%);
+}
+.sport-tile:hover { border-color: #2c3a5e; }
+.sport-tile.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.sport-tile .tile-icon { position: absolute; top: 10px; right: 12px; font-size: 22px; opacity: .9; }
+.sport-tile .tile-name { font-size: 15px; font-weight: 800; }
+.sport-tile .tile-count { font-size: 11px; color: var(--text-dim); }
+
+/* ---------- panels as cards ---------- */
+.compact-panel, .opportunities-panel {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+  padding: 4px 14px; margin-bottom: 12px;
+}
+.compact-panel .panel-head, .opportunities-panel .panel-head { border-bottom: 0; }
+.field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; }
+@media (max-width: 900px) { .field-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- result cards ---------- */
+.row {
+  background: linear-gradient(180deg, #0f1a2e 0%, #0b1424 100%);
+  border: 1px solid var(--line); border-radius: 16px;
+  padding: 14px 16px 12px; margin-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  grid-template-columns: minmax(180px, 30%) minmax(0, 1fr) 130px;
+  column-gap: 16px; row-gap: 10px;
+}
+.row:hover { background: #111d33; border-color: #27365a; }
+.row.is-demo { border-left: 2px solid var(--amber); }
+.row.is-loss { border-left: 1px solid var(--line); opacity: .92; }
+.r-event .ev-name { font-size: 16px; font-weight: 800; line-height: 1.25; }
+.r-event .ev-tags .tag {
+  background: rgba(108, 92, 231, .16); border: 1px solid rgba(108, 92, 231, .45);
+  color: #b9aeff; border-radius: 6px; font-size: 9px; letter-spacing: .6px;
+}
+.r-event .ev-tags .tag.live { color: #ffd2dc; border-color: rgba(255, 92, 122, .5); background: rgba(255, 92, 122, .14); }
+.r-legs { gap: 10px; }
+.leg {
+  flex: 1 1 0;
+  background: #0a1120; border: 1px solid #1a2438; border-radius: 12px;
+  padding: 10px 12px; gap: 8px;
+}
+.leg:hover { border-color: #2a3a5e; }
+.leg .leg-src { font-weight: 700; color: #cfd8f5; }
+.leg .leg-src:hover { color: var(--accent-2); }
+.leg .leg-outcome { color: var(--text-dim); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+.leg .leg-odds { font-size: 18px; font-weight: 800; color: var(--text); }
+.leg .leg-odds .unit { font-size: 9px; color: var(--text-faint); font-weight: 500; }
+.leg .leg-stake { border-color: #2a3a5e; color: var(--text-dim); }
+.r-roi .pct { font-size: 24px; font-weight: 800; color: var(--green); }
+.r-roi .pct.neg, .r-roi .pct.low { color: var(--text-dim); }
+.r-roi .roi-money { font-size: 13px; color: var(--green); font-weight: 700; }
+.r-roi .roi-fresh { letter-spacing: .8px; }
+.r-meta { border-top: 1px solid var(--line-soft); padding-top: 9px; }
+.r-meta .btn { border-radius: 8px; }
+.r-meta .btn.calc { border-color: rgba(108, 92, 231, .55); color: #c3baff; }
+
+/* chips and inputs in the new palette */
+.chip { border-color: var(--line); border-radius: 8px; }
+.chip.on { background: rgba(108, 92, 231, .22); border-color: var(--accent); color: #dcd6ff; }
+select.select, .field input[type="text"], .field input[type="number"] {
+  background: #0a1120; border: 1px solid var(--line); border-radius: 8px; color: var(--text);
+}
+
+/* narrow windows: the header wraps instead of clipping the refresh button */
+.header-top { flex-wrap: wrap; row-gap: 8px; }
+.site-nav { flex-wrap: wrap; row-gap: 6px; }
+.site-nav .cycle-note { margin-left: auto; }
+@media (max-width: 620px) {
+  .brand-name { font-size: 13px; }
+  .mode-switch { order: 3; }
+  .currency-chip { order: 4; }
+  .header-top .btn.primary { order: 5; margin-left: auto; }
+  .scroll { padding: 12px 10px 24px; }
+  .row { grid-template-columns: minmax(0, 1fr) 96px; grid-template-areas: "event roi" "legs legs" "meta meta"; }
+  .r-legs { flex-direction: column; }
+}
+
+/* legs: stack the venue and the price inside the mini-card, never overlap */
+.leg { align-items: flex-start; gap: 10px; padding: 10px 12px; min-height: 0; border-left: 1px solid #1a2438; }
+.leg-main { flex: 1 1 auto; gap: 6px; }
+.leg-main .leg-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.leg-main .leg-rules { font-size: 8px; letter-spacing: .3px; }
+.leg-odds { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.leg-odds .leg-stake { margin-top: 4px; }
+.leg-outcome { white-space: normal; }
+@media (max-width: 900px) {
+  .leg { flex-direction: column; }
+  .leg-odds { align-items: flex-start; }
+  .leg-odds .leg-stake { margin-top: 2px; }
+}

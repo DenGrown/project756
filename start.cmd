@@ -23,6 +23,18 @@ set "KALSHI_PROXY_URL=http://194.67.120.148:10808"
 REM hub = one API process that also supervises the per-venue workers.
 set "COLLECTOR_MODE=hub"
 
+REM Refresh cadence. The books answer over plain HTTP in 2-4 s, so 12 s is
+REM cheap and closes most of the gap to the fast commercial scanners; waiting
+REM 60 s meant a line that moved half a minute ago was still shown at its old
+REM price. Polymarket's own read takes ~12 s, so it gets 25 s. Kalshi is slow
+REM and rate-limited by its proxy: its sweep dominates and it keeps 30 s.
+set "COLLECTOR_INTERVAL_MS=12000"
+set "COLLECTOR_INTERVAL_MS_POLYMARKET=25000"
+set "COLLECTOR_INTERVAL_MS_KALSHI=30000"
+REM The hub recomputes only when a worker actually wrote a new snapshot, so a
+REM short interval costs almost nothing between updates.
+set "COLLECTOR_HUB_INTERVAL_MS=5000"
+
 REM Live is cheap now: the in-play book is polled over the same HTTP endpoints as
 REM prematch, so there is no extra Chromium. It stays esports-only by product rule.
 REM Set false to switch the live contour off again.

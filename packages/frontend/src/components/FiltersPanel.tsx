@@ -3,6 +3,8 @@ import CollapsePanel from './CollapsePanel';
 
 export type StageFilter = 'all' | 'live' | 'prematch';
 export type PairType = 'all' | 'book-book' | 'book-polymarket' | 'book-kalshi' | 'pm-kalshi';
+/** Market family: the match winner and each map winner are different bets. */
+export type MarketFilter = 'all' | 'match' | 'map';
 
 export interface Filters {
   sports: string[];
@@ -13,6 +15,8 @@ export interface Filters {
   stage: StageFilter;
   /** Which two kinds of venue the pair must join. */
   pairType: PairType;
+  /** Match winner vs per-map winner; «all» mixes them, which can look like a duplicate. */
+  market: MarketFilter;
   /**
    * How long the combination must have held before it is shown, in seconds.
    * 0 = show immediately. A signal that disappeared is not tradeable, so this
@@ -30,6 +34,7 @@ export const DEFAULT_FILTERS: Filters = {
   sessionOnly: false,
   stage: 'all',
   pairType: 'all',
+  market: 'all',
   confirmSeconds: 0,
   favoritesOnly: false,
 };
@@ -67,6 +72,12 @@ const CONFIRM: Array<[string, number]> = [
   ['от 2 мин', 120],
 ];
 
+const MARKETS: Array<[string, MarketFilter]> = [
+  ['Все рынки', 'all'],
+  ['Победитель матча', 'match'],
+  ['Победитель карты', 'map'],
+];
+
 const ROI_PRESETS: Array<[string, number]> = [
   ['от 0.5%', 0.5],
   ['от 2%', 2],
@@ -99,6 +110,7 @@ export default function FiltersPanel({
     (filters.sessionOnly ? 1 : 0) +
     (filters.stage !== 'all' ? 1 : 0) +
     (filters.pairType !== 'all' ? 1 : 0) +
+    (filters.market !== 'all' ? 1 : 0) +
     (filters.confirmSeconds > 0 ? 1 : 0) +
     (filters.favoritesOnly ? 1 : 0);
 
@@ -124,6 +136,20 @@ export default function FiltersPanel({
             onChange={(e) => onChange({ ...filters, pairType: e.target.value as PairType })}
           >
             {PAIR_TYPES.map(([label, value]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="field">
+          <label htmlFor="filter-market">Рынок</label>
+          <select
+            id="filter-market"
+            className="select"
+            value={filters.market}
+            onChange={(e) => onChange({ ...filters, market: e.target.value as MarketFilter })}
+          >
+            {MARKETS.map(([label, value]) => (
               <option key={value} value={value}>{label}</option>
             ))}
           </select>

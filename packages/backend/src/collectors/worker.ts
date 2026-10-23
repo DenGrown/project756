@@ -26,9 +26,20 @@ if (process.env.COLLECTOR_MODE === 'hub') {
 runMigrations();
 
 const once = process.argv.includes('--once');
-const configuredInterval = Number(process.env.COLLECTOR_INTERVAL_MS ?? 60_000);
+/*
+ * Refresh cadence. A single global interval forced every venue to the slowest
+ * one: the books answer over plain HTTP in 2-4 s, so waiting 60 s meant a line
+ * that moved 30 s ago was still shown at its old price - which is exactly how a
+ * fast commercial scanner sees opportunities we do not.
+ *
+ * COLLECTOR_INTERVAL_MS_<SOURCE> overrides the base for one venue:
+ *   books 12 s, Polymarket ~25 s (its own read takes ~12 s), Kalshi stays slow.
+ */
+const configuredBase = Number(process.env.COLLECTOR_INTERVAL_MS ?? 60_000);
+const configuredSource = Number(process.env[`COLLECTOR_INTERVAL_MS_${source.toUpperCase()}`] ?? Number.NaN);
+const configuredInterval = Number.isFinite(configuredSource) ? configuredSource : configuredBase;
 const interval = Number.isFinite(configuredInterval)
-  ? Math.max(30_000, configuredInterval) : 60_000;
+  ? Math.max(5_000, configuredInterval) : 60_000;
 let running = true;
 const stop = () => { running = false; };
 process.on('SIGINT', stop);

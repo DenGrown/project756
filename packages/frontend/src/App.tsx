@@ -351,6 +351,8 @@ export default function App() {
       if (filters.stage === 'live' && !o.isLive) return false;
       if (filters.stage === 'prematch' && o.isLive) return false;
       if (filters.pairType !== 'all' && pairTypeOf(o) !== filters.pairType) return false;
+      if (filters.market === 'match' && !o.marketType.startsWith('match_winner')) return false;
+      if (filters.market === 'map' && o.marketType !== 'map_winner') return false;
       /*
        * "Confirmed for N seconds" reads the stable first-seen time, not the
        * price age: an arb that just appeared has fresh prices but no proof that

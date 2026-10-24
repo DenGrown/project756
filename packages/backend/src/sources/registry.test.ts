@@ -21,6 +21,7 @@ describe('source registry: the exact requested venues', () => {
     'polymarket',
     'riobet',
     'roobet',
+    'shuffle',
     'vbet',
   ];
 

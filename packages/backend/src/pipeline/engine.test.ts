@@ -11,7 +11,7 @@ function quote(
   externalEventId: string,
   outcome: string,
   odds: number,
-  opts: { eventTitle?: string; commissionRate?: number; ageMs?: number; startTime?: string; competitorName?: string } = {},
+  opts: { eventTitle?: string; commissionRate?: number; ageMs?: number; startTime?: string; competitorName?: string; league?: string } = {},
 ): OddsQuote {
   const raw: RawQuote = {
     sourceId,
@@ -33,6 +33,7 @@ function quote(
       // A real 1X2 declares all three outcomes on every one of its quotes.
       outcomes: ['home', 'draw', 'away'],
       ...(opts.competitorName ? { competitorName: opts.competitorName } : {}),
+      ...(opts.league ? { league: opts.league } : {}),
     },
   };
   const now = new Date();
@@ -934,6 +935,43 @@ describe('15. cross-venue fixture merging', () => {
     ]);
     expect(matching.events).toHaveLength(2);
     expect(matching.reversedQuoteIds.size).toBe(0);
+  });
+
+  it('keeps a senior fixture apart from its U19 game on the same teams', () => {
+    /*
+     * Seen live: "Eyupspor - Kasimpasa" (senior) at 10:30 and the same clubs in
+     * "U19 Elit Ligi A" at 10:00 merged, and the cheapest home/draw from one
+     * match with the cheapest away from the other added up to a fake +35%.
+     */
+    const matching = matchEvents([
+      quote('duel', 'senior', 'Home', 5.2, {
+        eventTitle: 'Eyupspor - Kasimpasa Istanbul',
+        startTime: '2026-10-24T10:30:00.000Z',
+        league: '1669818979335671808',
+      }),
+      quote('bcgame', 'u19', 'Away', 3.4, {
+        eventTitle: 'Eyupspor - Kasimpasa',
+        startTime: '2026-10-24T10:00:00.000Z',
+        league: 'U19 Elit Ligi A',
+      }),
+    ]);
+    expect(matching.events).toHaveLength(2);
+  });
+
+  it('still merges the same fixture ten minutes apart in one competition', () => {
+    const matching = matchEvents([
+      quote('duel', 'a', 'Home', 2.1, {
+        eventTitle: 'Eyupspor - Kasimpasa',
+        startTime: '2026-10-24T10:30:00.000Z',
+        league: 'Süper Lig',
+      }),
+      quote('bcgame', 'b', 'Home', 2.1, {
+        eventTitle: 'Eyupspor - Kasimpasa',
+        startTime: '2026-10-24T10:20:00.000Z',
+        league: 'Super Lig',
+      }),
+    ]);
+    expect(matching.events).toHaveLength(1);
   });
 
   it('pairs a reversed venue after swapping its roles, and refuses it otherwise', () => {

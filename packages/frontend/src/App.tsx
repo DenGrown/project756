@@ -24,7 +24,7 @@ import type { Filters, PairType } from './components/FiltersPanel';
 type SortKey = 'roi' | 'freshness' | 'confidence';
 
 /** Venues whose odds come from a browser session rather than an official API. */
-const SESSION_SOURCES = new Set(['riobet', 'duel', 'bcgame', 'roobet', 'gamdom']);
+const SESSION_SOURCES = new Set(['riobet', 'duel', 'bcgame', 'roobet']);
 const PAGE_SIZE = 12;
 
 /** localStorage-backed sets for the star and the hide action. */

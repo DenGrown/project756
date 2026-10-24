@@ -149,5 +149,5 @@ export const BROWSER_SOURCES: Array<{
   { id: 'duel', venue: 'duel', name: 'Duel.com' },
   { id: 'bcgame', venue: 'bcgame', name: 'BC.Game' },
   { id: 'roobet', venue: 'roobet', name: 'Roobet' },
-  { id: 'gamdom', venue: 'gamdom', name: 'Gamdom' },
+  // Gamdom has its own OneBitTech adapter (sources/gamdom.ts); it is not BetBy.
 ];

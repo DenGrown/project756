@@ -2,6 +2,7 @@ import type { SourceHealth, SourceId } from '../domain/types.js';
 import type { SourceAdapter } from './types.js';
 import { PolymarketAdapter } from './polymarket.js';
 import { KalshiAdapter } from './kalshi.js';
+import { GamdomAdapter } from './gamdom.js';
 import { BROWSER_SOURCES, BrowserSessionAdapter } from './browserSession.js';
 import { DISCONNECTED_SOURCES, DisconnectedSourceAdapter } from './unsupported.js';
 import { config } from '../config.js';
@@ -14,7 +15,7 @@ import { config } from '../config.js';
  * reason, so the UI never silently omits a requested source.
  */
 function buildAdapters(): SourceAdapter[] {
-  const list: SourceAdapter[] = [new PolymarketAdapter(), new KalshiAdapter()];
+  const list: SourceAdapter[] = [new PolymarketAdapter(), new KalshiAdapter(), new GamdomAdapter()];
 
   // Books we read from their own website via a browser session.
   for (const spec of BROWSER_SOURCES) {
@@ -22,7 +23,8 @@ function buildAdapters(): SourceAdapter[] {
   }
 
   for (const spec of DISCONNECTED_SOURCES) {
-    if (BROWSER_SOURCES.some((b) => b.id === spec.id)) continue;
+    // Gamdom now has a dedicated adapter above; never register a second one.
+    if (list.some((adapter) => adapter.id === spec.id)) continue;
     list.push(new DisconnectedSourceAdapter(spec));
   }
 

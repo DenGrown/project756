@@ -19,7 +19,13 @@ import { config } from '../config.js';
  * so a second match between the same teams does not create false arbitrage.
  */
 const MERGE_MIN_SIMILARITY = 0.7;
-const MERGE_MAX_TIME_DIFF_MS = 30 * 60_000;
+/**
+ * Two venues rarely disagree by more than a few minutes; the old 30-minute
+ * window was wide enough to merge a senior fixture with its U19 game that
+ * kicked off half an hour earlier (same teams, same city), and the best prices
+ * of two different matches then added up to a fake +35%.
+ */
+const MERGE_MAX_TIME_DIFF_MS = 15 * 60_000;
 
 /**
  * Cross-venue event matching.
@@ -394,9 +400,34 @@ export function matchEvents(
  * Requires the same sport, two resolvable participants, a close start time and
  * a strong name similarity. Zero means "do not merge".
  */
+/**
+ * Age/gender level markers that make two fixtures with the same team names
+ * different competitions: "Eyupspor - Kasimpasa" (senior) and the same clubs in
+ * "U19 Elit Ligi A" are not the same match, even at the same kickoff.
+ * Only an explicit level on one side and a different one on the other blocks a
+ * merge; differing league spellings alone are handled by the time window.
+ */
+function levelMarker(league: string | null): string | null {
+  if (!league) return null;
+  const text = league.toLowerCase();
+  const age = /\b(?:u|under)[\s-]?(\d{2})\b/.exec(text);
+  if (age) return `u${age[1]}`;
+  if (/\b(?:women|ladies|female|w)\b/.test(text)) return 'women';
+  if (/\breserves?\b|\bii\b|\bb\b/.test(text)) return 'reserves';
+  return null;
+}
+
+function levelsDiffer(a: string | null, b: string | null): boolean {
+  const left = levelMarker(a);
+  const right = levelMarker(b);
+  if (left === null || right === null) return false;
+  return left !== right;
+}
+
 function eventPairSimilarity(a: Candidate, b: Candidate): number {
   if (a.sport !== b.sport) return 0;
   if (a.participants.length !== 2 || b.participants.length !== 2) return 0;
+  if (levelsDiffer(a.league, b.league)) return 0;
 
   const direct = Math.min(
     nameMatchScore(a.participants[0]!, b.participants[0]!),

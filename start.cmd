@@ -10,11 +10,9 @@ REM  Russian explanation of every switch: docs\RUN.md
 REM ==================================================================
 
 REM Venues to collect. Remove the ones you do not want.
-REM gamdom is deliberately absent: its sportsbook is no longer the BetBy engine
-REM we intercept, so the collector finds nothing there (verified 18.10.2026 -
-REM the book is served by sb.gamdom.onebittech.com, a separate platform). Add it
-REM back only if Gamdom switches its betbyIntegration feature flag on again.
-set "ENABLED_SOURCES=polymarket,kalshi,duel,bcgame,roobet,riobet"
+REM gamdom is its own OneBitTech platform (not BetBy); it has a dedicated
+REM HTTP adapter now, so it is listed here like the other books.
+set "ENABLED_SOURCES=polymarket,kalshi,duel,bcgame,roobet,riobet,gamdom"
 
 REM Kalshi is reachable only from a non-RU exit. These free proxies rotate:
 REM when Kalshi shows degraded, test both and swap the working one in here.
@@ -31,6 +29,9 @@ REM and rate-limited by its proxy: its sweep dominates and it keeps 30 s.
 set "COLLECTOR_INTERVAL_MS=12000"
 set "COLLECTOR_INTERVAL_MS_POLYMARKET=25000"
 set "COLLECTOR_INTERVAL_MS_KALSHI=30000"
+REM Gamdom reads a rotating slice of its per-league line: 60 s keeps the request
+REM volume sane while still covering the book over a few cycles.
+set "COLLECTOR_INTERVAL_MS_GAMDOM=60000"
 REM The hub recomputes only when a worker actually wrote a new snapshot, so a
 REM short interval costs almost nothing between updates.
 set "COLLECTOR_HUB_INTERVAL_MS=5000"

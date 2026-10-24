@@ -44,7 +44,6 @@ describe('browser-session adapters are not probeable', () => {
     expect(scraped.map((a) => a.id).sort()).toEqual([
       'bcgame',
       'duel',
-      'gamdom',
       'riobet',
       'roobet',
     ]);

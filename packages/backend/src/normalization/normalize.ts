@@ -396,7 +396,7 @@ export function swapHomeAway(quote: OddsQuote): OddsQuote {
   };
 }
 
-const SESSION_SOURCES = new Set<SourceId>(['riobet', 'duel', 'bcgame', 'roobet', 'gamdom']);
+const SESSION_SOURCES = new Set<SourceId>(['riobet', 'duel', 'bcgame', 'roobet']);
 
 /** Classify a market from its title. Returns 'unsupported' when unclear. */
 export function classifyMarket(title: string): {

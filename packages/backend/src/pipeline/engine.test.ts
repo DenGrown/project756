@@ -995,6 +995,25 @@ describe('15. cross-venue fixture merging', () => {
     expect(matching.events).toHaveLength(2);
   });
 
+  it('keeps placeholder brackets from merging with a real fixture', () => {
+    const matching = matchEvents([
+      quote('pari', 'placeholder', 'Home', 1.3, {
+        eventTitle: 'Home - Away',
+        startTime: '2026-10-27T15:00:00.000Z',
+        league: 'Fonbet Russian Cup. Group stage',
+      }),
+      quote('fonbet', 'placeholder2', 'Home', 1.31, {
+        eventTitle: 'Home - Away',
+        startTime: '2026-10-27T15:00:00.000Z',
+        league: 'Fonbet Russian Cup. Group stage',
+      }),
+    ]);
+    expect(matching.reversedQuoteIds.size).toBe(0);
+    // Two placeholders from different venues must stay two events, so no basket
+    // can be built across two unrelated unfinished ties.
+    expect(matching.events).toHaveLength(2);
+  });
+
   it('pairs a reversed venue after swapping its roles, and refuses it otherwise', () => {
     /*
      * Zenit hosts Spartak on bcgame; roobet writes the same fixture as

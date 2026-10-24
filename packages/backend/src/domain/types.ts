@@ -17,6 +17,7 @@ export type SourceId =
   | 'roobet'
   | 'olimpbet'
   | 'pari'
+  | 'fonbet'
   | 'shuffle'
   | 'vbet';
 

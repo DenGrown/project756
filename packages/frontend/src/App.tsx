@@ -79,6 +79,7 @@ function venueLabel(id: string): string {
     roobet: 'Roobet',
     olimpbet: 'Olimpbet',
     pari: 'PARI',
+    fonbet: 'Fonbet',
     shuffle: 'Shuffle',
     vbet: 'VBet',
   };

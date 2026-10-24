@@ -88,6 +88,9 @@ export function pariSportSlug(name: string): string | null {
   return canonicalSport(name);
 }
 
+/** Placeholder team names in an unfinished cup bracket. */
+const PLACEHOLDER_TEAM = /^(?:home|away|team\s*[12]|tbd|tba|player\s*[12]|участник\s*[12]|хозяева|гости)$/i;
+
 /**
  * Parse the packet into event rows with their 1X2 odds. Pure, so the shape is
  * pinned by tests without network access.
@@ -125,6 +128,9 @@ export function parsePari(
     if (blocked.has(event.id)) continue;
     if (!event.startTime || event.startTime * 1000 <= now.getTime()) continue;
     if (!event.team1 || !event.team2) continue;
+    // A cup bracket with unknown teams ("Home - Away") is not a fixture; such
+    // placeholders also merge with each other across books and fake a huge arb.
+    if (PLACEHOLDER_TEAM.test(event.team1.trim()) || PLACEHOLDER_TEAM.test(event.team2.trim())) continue;
 
     const segment = sports.get(event.sportId);
     const root = rootSport(sports, event.sportId);
@@ -155,6 +161,7 @@ export function parsePari(
 /** One event row -> raw quotes for its full-time result. */
 export function pariRowToQuotes(
   row: ReturnType<typeof parsePari>[number],
+  sourceId: 'pari' | 'fonbet' = 'pari',
 ): RawQuote[] {
   const { event, sport, league, roles } = row;
   const declared: Array<'home' | 'draw' | 'away'> = roles.draw !== undefined
@@ -162,13 +169,13 @@ export function pariRowToQuotes(
     : ['home', 'away'];
   if (roles.home === undefined || roles.away === undefined) return [];
 
-  const externalEventId = `pari_${event.id}`;
+  const externalEventId = `${sourceId}_${event.id}`;
   const externalMarketId = `${externalEventId}:1x2`;
   const startTime = new Date(event.startTime * 1000).toISOString();
   const title = `${event.team1} - ${event.team2}`;
 
   return declared.map((role) => ({
-    sourceId: 'pari' as const,
+    sourceId,
     externalEventId,
     externalMarketId,
     externalOutcomeId: `${externalMarketId}:${role}`,
@@ -190,7 +197,7 @@ export function pariRowToQuotes(
       outcomes: declared,
       competitorName:
         role === 'draw' ? null : role === 'home' ? event.team1 : event.team2,
-      pariEventId: event.id,
+      lineEventId: event.id,
       scraped: true,
     },
   }));

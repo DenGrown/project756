@@ -85,6 +85,30 @@ describe('PARI line parsing', () => {
     expect(Object.keys(rows[0]!.roles).sort()).toEqual(['away', 'draw', 'home']);
   });
 
+  it('drops placeholder bracket events such as "Home - Away"', () => {
+    const placeholder: PariPayload = {
+      ...PAYLOAD,
+      events: [
+        {
+          id: 999,
+          sportId: 11935,
+          team1: 'Home',
+          team2: 'Away',
+          startTime: Math.floor(Date.parse('2026-10-28T16:00:00.000Z') / 1000),
+          place: 'line',
+        },
+      ],
+      customFactors: [{ e: 999, factors: [{ f: 921, v: 1.3 }, { f: 922, v: 11 }, { f: 923, v: 4.4 }] }],
+    };
+    expect(parsePari(placeholder, NOW)).toEqual([]);
+  });
+
+  it('can be emitted for Fonbet, which runs the same packet', () => {
+    const quotes = pariRowToQuotes(parsePari(PAYLOAD, NOW)[0]!, 'fonbet');
+    expect(quotes[0]!.sourceId).toBe('fonbet');
+    expect(quotes[0]!.externalEventId).toBe('fonbet_68893540');
+  });
+
   it('keeps a two-way sport without inventing a draw', () => {
     const twoWay: PariPayload = {
       ...PAYLOAD,

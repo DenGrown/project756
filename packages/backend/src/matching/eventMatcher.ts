@@ -162,7 +162,16 @@ export function matchEvents(
     // A half-hour bucket avoids collapsing consecutive games from one team;
     // adjacent buckets can still be joined in the explicit merge pass below.
     const bucket = startTime ? Math.floor(Date.parse(startTime) / MERGE_MAX_TIME_DIFF_MS) : 'na';
-    const key = `${sport}|${participants.join('~')}|${bucket}`;
+    /*
+     * A placeholder bracket ("Home - Away") must never share a candidate with
+     * another placeholder from a different venue or competition: the engine
+     * would otherwise compare two unrelated unfinished ties. The source's own
+     * event id keeps each one isolated while staying stable across cycles.
+     */
+    const placeholder = participants.some((name) => PLACEHOLDER_PARTICIPANT.test(name));
+    const key = placeholder
+      ? `${sport}|${participants.join('~')}|${bucket}|${quote.sourceId}:${quote.raw.externalEventId}`
+      : `${sport}|${participants.join('~')}|${bucket}`;
 
     let candidate = candidates.get(key);
     if (!candidate) {
@@ -440,11 +449,19 @@ function isStatisticsCandidate(candidate: Candidate): boolean {
   return false;
 }
 
+/** "Home - Away", "Team 1 - TBD": an unfinished bracket, not a fixture. */
+const PLACEHOLDER_PARTICIPANT = /^(?:home|away|team\s*[12]|tbd|tba|player\s*[12]|участник\s*[12]|хозяева|гости)$/i;
+
+function isPlaceholderCandidate(candidate: Candidate): boolean {
+  return candidate.participants.some((name) => PLACEHOLDER_PARTICIPANT.test(name));
+}
+
 function eventPairSimilarity(a: Candidate, b: Candidate): number {
   if (a.sport !== b.sport) return 0;
   if (a.participants.length !== 2 || b.participants.length !== 2) return 0;
   if (levelsDiffer(a.league, b.league)) return 0;
   if (isStatisticsCandidate(a) !== isStatisticsCandidate(b)) return 0;
+  if (isPlaceholderCandidate(a) || isPlaceholderCandidate(b)) return 0;
 
   const direct = Math.min(
     nameMatchScore(a.participants[0]!, b.participants[0]!),

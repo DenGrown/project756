@@ -13,6 +13,7 @@ describe('source registry: the exact requested venues', () => {
   const expected = [
     'bcgame',
     'duel',
+    'fonbet',
     'gamdom',
     'kalshi',
     'olimpbet',

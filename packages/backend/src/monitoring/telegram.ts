@@ -288,6 +288,7 @@ const DEFAULT_VENUE_NAMES: Record<string, string> = {
   roobet: 'Roobet',
   olimpbet: 'Olimpbet',
   pari: 'PARI',
+  fonbet: 'Fonbet',
   shuffle: 'Shuffle',
   vbet: 'VBet',
 };

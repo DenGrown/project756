@@ -16,6 +16,7 @@ describe('source registry: the exact requested venues', () => {
     'gamdom',
     'kalshi',
     'olimpbet',
+    'pari',
     'pinnacle',
     'polymarket',
     'riobet',

@@ -28,6 +28,7 @@ const sourceIdSchema = z.enum([
   'duel',
   'roobet',
   'olimpbet',
+  'pari',
   'vbet',
 ]);
 

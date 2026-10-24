@@ -424,10 +424,27 @@ function levelsDiffer(a: string | null, b: string | null): boolean {
   return left !== right;
 }
 
+/**
+ * Team-statistics "events" that some books publish next to the fixture with the
+ * same clubs and kickoff ("Yellow Cards A - Yellow Cards B", "A (corners) - B
+ * (corners)"). They are a different market and must never merge with the match.
+ */
+const STAT_MARKER =
+  /\((?:corners?|fouls?|throw-?ins?|shots?(?: on target)?|offsides?|cards?|yellow|red|saves?|goals?|post|crossbar|possession)\)|^(?:yellow cards?|corners?|fouls?|throw-?ins?|shots?|offsides?|cards?|saves?)\b/i;
+
+function isStatisticsCandidate(candidate: Candidate): boolean {
+  if (candidate.league && /statistic|статистик/i.test(candidate.league)) return true;
+  for (const title of candidate.titles) {
+    if (STAT_MARKER.test(title)) return true;
+  }
+  return false;
+}
+
 function eventPairSimilarity(a: Candidate, b: Candidate): number {
   if (a.sport !== b.sport) return 0;
   if (a.participants.length !== 2 || b.participants.length !== 2) return 0;
   if (levelsDiffer(a.league, b.league)) return 0;
+  if (isStatisticsCandidate(a) !== isStatisticsCandidate(b)) return 0;
 
   const direct = Math.min(
     nameMatchScore(a.participants[0]!, b.participants[0]!),

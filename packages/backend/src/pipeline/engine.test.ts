@@ -974,6 +974,27 @@ describe('15. cross-venue fixture merging', () => {
     expect(matching.events).toHaveLength(1);
   });
 
+  it('keeps team-statistics events apart from the fixture itself', () => {
+    /*
+     * Olimpbet lists "Yellow Cards Arsenal - Yellow Cards Everton" as its own
+     * event at the same kickoff. Merged with the match, the cheapest home from
+     * one and the cheapest away from the other produced +163% "arbs".
+     */
+    const matching = matchEvents([
+      quote('duel', 'real', 'Home', 1.42, {
+        eventTitle: 'Arsenal FC - Everton FC',
+        startTime: '2026-10-24T14:00:00.000Z',
+        league: 'Premier League',
+      }),
+      quote('olimpbet', 'stats', 'Home', 5.48, {
+        eventTitle: 'Yellow Cards Arsenal - Yellow Cards Everton',
+        startTime: '2026-10-24T14:00:00.000Z',
+        league: 'England. Premier League. Statistics',
+      }),
+    ]);
+    expect(matching.events).toHaveLength(2);
+  });
+
   it('pairs a reversed venue after swapping its roles, and refuses it otherwise', () => {
     /*
      * Zenit hosts Spartak on bcgame; roobet writes the same fixture as

@@ -77,6 +77,7 @@ function venueLabel(id: string): string {
     riobet: 'Riobet',
     duel: 'Duel.com',
     roobet: 'Roobet',
+    olimpbet: 'Olimpbet',
     vbet: 'VBet',
   };
   return map[id] ?? id;

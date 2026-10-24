@@ -286,6 +286,7 @@ const DEFAULT_VENUE_NAMES: Record<string, string> = {
   riobet: 'Riobet',
   duel: 'Duel.com',
   roobet: 'Roobet',
+  olimpbet: 'Olimpbet',
   vbet: 'VBet',
 };
 

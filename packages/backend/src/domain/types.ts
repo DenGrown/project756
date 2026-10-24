@@ -15,6 +15,7 @@ export type SourceId =
   | 'riobet'
   | 'duel'
   | 'roobet'
+  | 'olimpbet'
   | 'vbet';
 
 /** connected | degraded | disconnected */

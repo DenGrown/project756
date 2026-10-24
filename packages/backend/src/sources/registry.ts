@@ -3,6 +3,7 @@ import type { SourceAdapter } from './types.js';
 import { PolymarketAdapter } from './polymarket.js';
 import { KalshiAdapter } from './kalshi.js';
 import { GamdomAdapter } from './gamdom.js';
+import { OlimpbetAdapter } from './olimpbet.js';
 import { BROWSER_SOURCES, BrowserSessionAdapter } from './browserSession.js';
 import { DISCONNECTED_SOURCES, DisconnectedSourceAdapter } from './unsupported.js';
 import { config } from '../config.js';
@@ -15,7 +16,12 @@ import { config } from '../config.js';
  * reason, so the UI never silently omits a requested source.
  */
 function buildAdapters(): SourceAdapter[] {
-  const list: SourceAdapter[] = [new PolymarketAdapter(), new KalshiAdapter(), new GamdomAdapter()];
+  const list: SourceAdapter[] = [
+    new PolymarketAdapter(),
+    new KalshiAdapter(),
+    new GamdomAdapter(),
+    new OlimpbetAdapter(),
+  ];
 
   // Books we read from their own website via a browser session.
   for (const spec of BROWSER_SOURCES) {

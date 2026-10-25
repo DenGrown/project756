@@ -114,12 +114,39 @@ function snapshotStatusFrom(
 
 /** Atomic per-source prematch replacement in the local SQLite database. */
 export function acceptSnapshot(snapshot: SourceSnapshot, db: DatabaseSync = getDb()): 'accepted' | 'duplicate' | 'outdated' {
-  return acceptSnapshotInto('collector_snapshots', snapshot, db);
+  return withBusyRetry(() => acceptSnapshotInto('collector_snapshots', snapshot, db));
 }
 
 /** Atomic per-source live replacement, kept apart from the prematch table. */
 export function acceptLiveSnapshot(snapshot: SourceSnapshot, db: DatabaseSync = getDb()): 'accepted' | 'duplicate' | 'outdated' {
-  return acceptSnapshotInto('live_snapshots', snapshot, db);
+  return withBusyRetry(() => acceptSnapshotInto('live_snapshots', snapshot, db));
+}
+
+/**
+ * A worker can lose the write lock to the hub's periodic persist, which writes
+ * ~20k quotes in one transaction and can hold the lock for longer than the
+ * 5 s busy timeout (seen live: "shuffle: fetch failed: database is locked",
+ * leaving that source degraded for a whole cycle). Retry briefly instead of
+ * dropping an entire scrape.
+ */
+function withBusyRetry<T>(write: () => T, attempts = 4): T {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return write();
+    } catch (error) {
+      lastError = error;
+      const message = error instanceof Error ? error.message : String(error);
+      if (!/locked|busy/i.test(message)) throw error;
+      const until = Date.now() + 400 * (attempt + 1);
+      while (Date.now() < until) {
+        // Synchronous sleep: this function is called from a worker's own loop,
+        // and a blocking pause is preferable to discarding the snapshot.
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, until - Date.now());
+      }
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
 /** Ignore expired prematch snapshots; never treat persisted history as a current price. */

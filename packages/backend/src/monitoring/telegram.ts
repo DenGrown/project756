@@ -291,6 +291,7 @@ const DEFAULT_VENUE_NAMES: Record<string, string> = {
   fonbet: 'Fonbet',
   shuffle: 'Shuffle',
   winline: 'Winline',
+  csgopositive: 'CSGOPositive',
   vbet: 'VBet',
 };
 

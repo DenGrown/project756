@@ -402,22 +402,28 @@ function effectiveUnitPayoutCost(quote: OddsQuote): number | null {
 
 function mixedMarketCompatible(quote: OddsQuote): boolean {
   const roles = quote.declaredOutcomes;
+  const betbyId = quote.raw.metadata?.betbyMarketId;
+  const isBetby = typeof betbyId === 'string';
+  const classified = classifyMarket(quote.raw.rawMarketTitle).marketType;
+
+  /*
+   * BetBy publishes several result rules under the same title ("Match Winner
+   * (12)"), so its ids stay the only proof (186/219 share the full-game family;
+   * 1 is the 1X2; any other id, e.g. 901, is a different rule). Every other
+   * adapter publishes one unambiguous full-match winner, so there the title is
+   * the declaration that lets the leg meet a Polymarket basket.
+   */
   if (roles.length === 3 && roles.every((role) => ['home', 'draw', 'away'].includes(role))) {
-    // BetBy 1 = full-match 1X2, including the draw.
-    return quote.raw.oddsType === 'contract_price' || quote.raw.metadata?.betbyMarketId === '1';
+    if (quote.raw.oddsType === 'contract_price') return true;
+    return isBetby ? betbyId === '1' : classified === 'match_winner';
   }
   if (roles.length === 2 && roles.every((role) => role === 'home' || role === 'away')) {
-    // Any two-way sport can meet a prediction-market home/away pair. BetBy
-    // publishes full-game winner as 186 (regulation, common for tennis and
-    // esports) or 219 ("winner including overtime", basketball/hockey/etc.).
-    // Per-map winners are their own family, keyed by map number in the group
-    // key; the map is recognised from metadata or from the market title, so an
-    // adapter that only carries "Map N Winner" still qualifies.
-    return quote.raw.oddsType === 'contract_price' ||
-      quote.raw.metadata?.betbyMarketId === '186' ||
-      quote.raw.metadata?.betbyMarketId === '219' ||
-      typeof quote.raw.metadata?.mapNumber === 'number' ||
-      classifyMarket(quote.raw.rawMarketTitle).marketType === 'map_winner';
+    if (quote.raw.oddsType === 'contract_price') return true;
+    if (isBetby) {
+      return betbyId === '186' || betbyId === '219'
+        || typeof quote.raw.metadata?.mapNumber === 'number';
+    }
+    return classified === 'map_winner' || classified === 'match_winner_no_draw';
   }
   return false;
 }

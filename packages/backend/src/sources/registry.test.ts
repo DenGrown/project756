@@ -12,6 +12,7 @@ import type { RawQuote } from '../domain/types.js';
 describe('source registry: the exact requested venues', () => {
   const expected = [
     'bcgame',
+    'csgopositive',
     'duel',
     'fonbet',
     'gamdom',
@@ -48,6 +49,7 @@ describe('browser-session adapters are not probeable', () => {
       .filter((a) => a.kind === 'browser_session');
     expect(scraped.map((a) => a.id).sort()).toEqual([
       'bcgame',
+      'csgopositive',
       'duel',
       'riobet',
       'roobet',

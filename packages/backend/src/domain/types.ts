@@ -20,6 +20,7 @@ export type SourceId =
   | 'fonbet'
   | 'shuffle'
   | 'winline'
+  | 'csgopositive'
   | 'vbet';
 
 /** connected | degraded | disconnected */

@@ -31,6 +31,7 @@ const sourceIdSchema = z.enum([
   'pari',
   'fonbet',
   'shuffle',
+  'winline',
   'vbet',
 ]);
 

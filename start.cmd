@@ -12,7 +12,7 @@ REM ==================================================================
 REM Venues to collect. Remove the ones you do not want.
 REM gamdom is its own OneBitTech platform (not BetBy); it has a dedicated
 REM HTTP adapter now, so it is listed here like the other books.
-set "ENABLED_SOURCES=polymarket,kalshi,duel,bcgame,roobet,riobet,gamdom,olimpbet,pari,fonbet,shuffle"
+set "ENABLED_SOURCES=polymarket,kalshi,duel,bcgame,roobet,riobet,gamdom,olimpbet,pari,fonbet,shuffle,winline"
 
 REM Kalshi is reachable only from a non-RU exit. These free proxies rotate:
 REM when Kalshi shows degraded, test both and swap the working one in here.
@@ -41,6 +41,10 @@ set "COLLECTOR_INTERVAL_MS_FONBET=60000"
 REM Shuffle needs one HTML read per fixture for its id, so it is the slowest:
 REM two leagues per sweep, three minutes between sweeps.
 set "COLLECTOR_INTERVAL_MS_SHUFFLE=180000"
+REM Winline is browser-only: one Chromium reads the rendered cards. It must be
+REM a real (off-screen) window - headless loads only ~40 cards instead of 450.
+set "COLLECTOR_INTERVAL_MS_WINLINE=120000"
+set "WINLINE_HEADED=true"
 REM The hub recomputes only when a worker actually wrote a new snapshot, so a
 REM short interval costs almost nothing between updates.
 set "COLLECTOR_HUB_INTERVAL_MS=5000"

@@ -19,6 +19,7 @@ export type SourceId =
   | 'pari'
   | 'fonbet'
   | 'shuffle'
+  | 'winline'
   | 'vbet';
 
 /** connected | degraded | disconnected */

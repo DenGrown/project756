@@ -7,6 +7,7 @@ import { OlimpbetAdapter } from './olimpbet.js';
 import { PariAdapter } from './pari.js';
 import { ShuffleAdapter } from './shuffle.js';
 import { FonbetAdapter } from './fonbet.js';
+import { WinlineAdapter } from './winline.js';
 import { BROWSER_SOURCES, BrowserSessionAdapter } from './browserSession.js';
 import { DISCONNECTED_SOURCES, DisconnectedSourceAdapter } from './unsupported.js';
 import { config } from '../config.js';
@@ -27,6 +28,7 @@ function buildAdapters(): SourceAdapter[] {
     new PariAdapter(),
     new ShuffleAdapter(),
     new FonbetAdapter(),
+    new WinlineAdapter(),
   ];
 
   // Books we read from their own website via a browser session.

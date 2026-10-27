@@ -81,6 +81,7 @@ function venueLabel(id: string): string {
     pari: 'PARI',
     fonbet: 'Fonbet',
     shuffle: 'Shuffle',
+    winline: 'Winline',
     vbet: 'VBet',
   };
   return map[id] ?? id;

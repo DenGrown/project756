@@ -290,6 +290,7 @@ const DEFAULT_VENUE_NAMES: Record<string, string> = {
   pari: 'PARI',
   fonbet: 'Fonbet',
   shuffle: 'Shuffle',
+  winline: 'Winline',
   vbet: 'VBet',
 };
 

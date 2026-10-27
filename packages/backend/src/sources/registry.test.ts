@@ -24,6 +24,7 @@ describe('source registry: the exact requested venues', () => {
     'roobet',
     'shuffle',
     'vbet',
+    'winline',
   ];
 
   it('registers exactly the nine requested sources and nothing else', () => {
@@ -50,6 +51,7 @@ describe('browser-session adapters are not probeable', () => {
       'duel',
       'riobet',
       'roobet',
+      'winline',
     ]);
     for (const a of scraped) expect(a.probeable).toBe(false);
   });

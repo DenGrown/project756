@@ -1,6 +1,7 @@
 import type { RawQuote, SourceHealth } from '../domain/types.js';
 import type { SourceAdapter } from './types.js';
 import { canonicalSport } from '../normalization/sports.js';
+import { fetchWithProxy } from './http.js';
 
 /**
  * Shuffle — own GraphQL sportsbook at shuffle.com/main-api/graphql/sports.
@@ -211,22 +212,22 @@ export function shuffleMarketToQuotes(
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function post<T>(body: unknown): Promise<T> {
-  const response = await fetch(GRAPHQL, {
+  const response = await fetchWithProxy(GRAPHQL, {
     method: 'POST',
     headers: HEADERS,
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(30_000),
-  });
+  }, 'shuffle');
   if (!response.ok) throw new Error(`Shuffle GraphQL HTTP ${response.status}`);
   return (await response.json()) as T;
 }
 
 /** Resolve the event's UUID from its JSON-LD block. */
 export async function shuffleFixtureId(leaguePath: string, fixtureSlug: string): Promise<string | null> {
-  const response = await fetch(`${PAGE}/${leaguePath}/${fixtureSlug}`, {
+  const response = await fetchWithProxy(`${PAGE}/${leaguePath}/${fixtureSlug}`, {
     headers: { 'user-agent': UA, accept: 'text/html' },
     signal: AbortSignal.timeout(30_000),
-  });
+  }, 'shuffle');
   if (!response.ok) return null;
   const html = await response.text();
   return /sports-fixture-([0-9a-f-]{36})/i.exec(html)?.[1] ?? null;

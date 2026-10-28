@@ -1,6 +1,7 @@
 import type { RawQuote, SourceHealth } from '../domain/types.js';
 import type { SourceAdapter } from './types.js';
 import { canonicalSport, isVirtualSport } from '../normalization/sports.js';
+import { fetchWithProxy } from './http.js';
 
 /**
  * Gamdom — OneBitTech sportsbook.
@@ -82,10 +83,10 @@ async function getJson<T>(url: string): Promise<T> {
   let lastError: unknown = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const response = await fetch(url, {
+      const response = await fetchWithProxy(url, {
         headers: HEADERS,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
+      }, 'gamdom');
       if (response.status === 429 || response.status >= 500) {
         lastError = new Error(`HTTP ${response.status}`);
         await sleep(400);

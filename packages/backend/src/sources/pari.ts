@@ -1,6 +1,7 @@
 import type { RawQuote, SourceHealth } from '../domain/types.js';
 import type { SourceAdapter } from './types.js';
 import { canonicalSport } from '../normalization/sports.js';
+import { fetchWithProxy } from './http.js';
 
 /**
  * PARI — Fonbet-family line API (`pb06e2-resources`), the same protocol Fonbet
@@ -224,10 +225,10 @@ export class PariAdapter implements SourceAdapter {
     let lastError: unknown = null;
     for (const host of hosts) {
       try {
-        const response = await fetch(`${host}${PATH}`, {
+        const response = await fetchWithProxy(`${host}${PATH}`, {
           headers: HEADERS,
           signal: AbortSignal.timeout(90_000),
-        });
+        }, 'pari');
         if (!response.ok) {
           lastError = new Error(`HTTP ${response.status} from ${host}`);
           continue;

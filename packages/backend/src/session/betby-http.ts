@@ -19,6 +19,7 @@
  */
 import type { VenueKey } from './venues.js';
 import { emptyCapture, absorbSports, type BetbyCapture } from './betby-collect.js';
+import { fetchWithProxy } from '../sources/http.js';
 
 export interface BetbyEndpoint {
   venue: VenueKey;
@@ -214,13 +215,27 @@ async function readStream(
     return { capture, versionsAvailable: 0, versionsRead: 0, partial: false, networkFailure: false, notes };
   }
 
+  /*
+   * Route the book through its own tunnel when `SOURCE_PROXY_<VENUE>` is set.
+   * Each white-label has a different host and a different blocklist, so the
+   * proxy is resolved per venue rather than once for the whole reader.
+   */
+  const fetchImpl: typeof fetch =
+    opts.fetchImpl ??
+    ((input, init) =>
+      fetchWithProxy(
+        typeof input === 'string' ? input : input instanceof URL ? input : input.url,
+        init,
+        endpoint.venue,
+      ));
+
   const settings: Settings = {
     gapMs: opts.gapMs ?? 150,
     budgetMs: opts.budgetMs ?? 60_000,
     maxChunks: opts.maxChunks ?? 40,
     deltaHops: opts.deltaHops ?? 3,
     timeoutMs: opts.timeoutMs ?? 20_000,
-    fetchImpl: opts.fetchImpl ?? fetch,
+    fetchImpl,
     sleep: opts.sleep ?? sleepDefault,
   };
   const deadline = Date.now() + settings.budgetMs;

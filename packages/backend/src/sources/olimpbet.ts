@@ -1,6 +1,7 @@
 import type { RawQuote, SourceHealth } from '../domain/types.js';
 import type { SourceAdapter } from './types.js';
 import { canonicalSport, isVirtualSport } from '../normalization/sports.js';
+import { fetchWithProxy } from './http.js';
 
 /**
  * Olimpbet — Russian bookmaker with a JSON line API that answers plain HTTP
@@ -207,10 +208,10 @@ export class OlimpbetAdapter implements SourceAdapter {
   readonly priceSide = 'ask' as const;
 
   async fetchQuotes(now: Date): Promise<RawQuote[]> {
-    const response = await fetch(LINE_URL, {
+    const response = await fetchWithProxy(LINE_URL, {
       headers: HEADERS,
       signal: AbortSignal.timeout(90_000),
-    });
+    }, 'olimpbet');
     if (!response.ok) throw new Error(`Olimpbet: HTTP ${response.status}`);
     const payload = (await response.json()) as OlimpSportItem[];
     if (!Array.isArray(payload) || payload.length === 0) {
@@ -235,10 +236,10 @@ export class OlimpbetAdapter implements SourceAdapter {
 
   async checkConnection(): Promise<SourceHealth> {
     const started = Date.now();
-    const response = await fetch(LINE_URL, {
+    const response = await fetchWithProxy(LINE_URL, {
       headers: HEADERS,
       signal: AbortSignal.timeout(60_000),
-    });
+    }, 'olimpbet');
     return {
       sourceId: this.id,
       displayName: this.displayName,

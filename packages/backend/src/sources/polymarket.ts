@@ -743,6 +743,7 @@ export class PolymarketAdapter implements SourceAdapter {
         batch = await fetchJson<GammaEvent[]>(
           `${GAMMA_BASE}/events?closed=false&tag_slug=sports&order=startDate&ascending=false` +
             `&limit=100&offset=${page * 100}`,
+          { source: 'polymarket' },
         );
       } catch (err) {
         if (page > 0) break;
@@ -761,6 +762,7 @@ export class PolymarketAdapter implements SourceAdapter {
         batch = await fetchJson<GammaEvent[]>(
           `${GAMMA_BASE}/events?closed=false&tag_id=${ESPORTS_TAG_ID}&order=startDate&ascending=false` +
             `&limit=100&offset=${page * 100}`,
+          { source: 'polymarket' },
         );
       } catch (err) {
         if (page > 0) break;
@@ -802,7 +804,7 @@ export class PolymarketAdapter implements SourceAdapter {
           'user-agent': config.http.userAgent,
         },
         body: JSON.stringify(tokenIds.map((token_id) => ({ token_id }))),
-      });
+      }, 'polymarket');
       if (!res.ok) {
         throw new HttpError(`HTTP ${res.status} from CLOB /books`, res.status, `${CLOB_BASE}/books`);
       }
@@ -816,7 +818,9 @@ export class PolymarketAdapter implements SourceAdapter {
   async checkConnection(now: Date): Promise<SourceHealth> {
     const started = Date.now();
     try {
-      await fetchJson<GammaEvent[]>(`${GAMMA_BASE}/events?limit=1&closed=false`);
+      await fetchJson<GammaEvent[]>(`${GAMMA_BASE}/events?limit=1&closed=false`, {
+        source: 'polymarket',
+      });
       return {
         sourceId: this.id,
         displayName: this.displayName,

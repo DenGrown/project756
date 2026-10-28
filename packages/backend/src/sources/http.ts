@@ -1,33 +1,14 @@
 import { config } from '../config.js';
+import { isHttpProxyUrl, resolveHttpProxy } from '../net/proxy.js';
 
 /**
- * Venue hosts that can be reached through an HTTP/HTTPS proxy. A venue-specific
- * variable wins over the shared `HTTP_PROXY_URL`, so a single machine can route
- * only the blocked APIs through a tunnel without touching the browser books.
+ * Proxy URL configured for this target, or null to go direct. `sourceId` is the
+ * adapter id (`kalshi`, `shuffle`, ...) and enables `SOURCE_PROXY_<SOURCE>`;
+ * without it only the legacy per-host variables and the shared
+ * `HTTP_PROXY_URL` apply.
  */
-const PROXY_ENV_BY_HOST: ReadonlyArray<readonly [string, string]> = [
-  ['kalshi.com', 'KALSHI_PROXY_URL'],
-  ['polymarket.com', 'POLYMARKET_PROXY_URL'],
-];
-
-function nonEmpty(value: string | undefined): string | null {
-  return value !== undefined && value.trim() !== '' ? value.trim() : null;
-}
-
-/** Proxy URL configured for this target, or null to go direct. */
-export function proxyUrlFor(targetUrl: string): string | null {
-  let host: string;
-  try {
-    host = new URL(targetUrl).hostname.toLowerCase();
-  } catch {
-    return null;
-  }
-  for (const [suffix, envVar] of PROXY_ENV_BY_HOST) {
-    if (host === suffix || host.endsWith(`.${suffix}`)) {
-      return nonEmpty(process.env[envVar]) ?? nonEmpty(process.env.HTTP_PROXY_URL);
-    }
-  }
-  return null;
+export function proxyUrlFor(targetUrl: string | URL, sourceId?: string): string | null {
+  return resolveHttpProxy(targetUrl, sourceId);
 }
 
 /**
@@ -36,19 +17,29 @@ export function proxyUrlFor(targetUrl: string): string | null {
  */
 const proxyDispatchers = new Map<string, unknown>();
 
-async function dispatcherForProxy(proxyUrl: string): Promise<unknown | null> {
+/** Hide `user:pass@` before a proxy URL reaches a log or a health message. */
+export function redactProxyUrl(proxyUrl: string): string {
+  return proxyUrl.replace(/\/\/[^/@]*@/, '//***@');
+}
+
+async function dispatcherForProxy(proxyUrl: string): Promise<unknown> {
   const cached = proxyDispatchers.get(proxyUrl);
   if (cached) return cached;
-  try {
-    const { ProxyAgent } = await import('undici');
-    const dispatcher = new ProxyAgent(proxyUrl);
-    proxyDispatchers.set(proxyUrl, dispatcher);
-    return dispatcher;
-  } catch {
-    // No undici (or an invalid proxy URL): fall back to a direct request so the
-    // source keeps working instead of failing outright.
-    return null;
+  if (!isHttpProxyUrl(proxyUrl)) {
+    /*
+     * undici speaks HTTP/HTTPS proxies only. Falling back to a direct request
+     * would silently leak the traffic out of the blocked IP, so fail loudly and
+     * let source health show the real cause.
+     */
+    throw new Error(
+      `Proxy ${redactProxyUrl(proxyUrl)} is not HTTP/HTTPS; ` +
+        'SOCKS proxies work for browser sources only.',
+    );
   }
+  const { ProxyAgent } = await import('undici');
+  const dispatcher = new ProxyAgent(proxyUrl);
+  proxyDispatchers.set(proxyUrl, dispatcher);
+  return dispatcher;
 }
 
 /**
@@ -57,13 +48,13 @@ async function dispatcherForProxy(proxyUrl: string): Promise<unknown | null> {
  * the option is attached through a cast.
  */
 export async function fetchWithProxy(
-  url: string,
+  url: string | URL,
   init: RequestInit = {},
+  sourceId?: string,
 ): Promise<Response> {
-  const proxyUrl = proxyUrlFor(url);
+  const proxyUrl = proxyUrlFor(url, sourceId);
   if (!proxyUrl) return fetch(url, init);
   const dispatcher = await dispatcherForProxy(proxyUrl);
-  if (!dispatcher) return fetch(url, init);
   return fetch(url, { ...init, dispatcher } as RequestInit);
 }
 
@@ -86,7 +77,12 @@ export class HttpError extends Error {
 
 export async function fetchJson<T>(
   url: string,
-  opts: { timeoutMs?: number; headers?: Record<string, string> } = {},
+  opts: {
+    timeoutMs?: number;
+    headers?: Record<string, string>;
+    /** Adapter id, so `SOURCE_PROXY_<SOURCE>` applies. */
+    source?: string;
+  } = {},
 ): Promise<T> {
   const timeoutMs = opts.timeoutMs ?? config.scheduler.pollTimeoutMs;
   const controller = new AbortController();
@@ -100,7 +96,7 @@ export async function fetchJson<T>(
         'user-agent': config.http.userAgent,
         ...opts.headers,
       },
-    });
+    }, opts.source);
 
     if (!res.ok) {
       const retryAfter = res.headers.get('retry-after');

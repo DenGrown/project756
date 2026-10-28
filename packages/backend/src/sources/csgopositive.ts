@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { RawQuote, SourceHealth } from '../domain/types.js';
 import type { SourceAdapter } from './types.js';
+import { playwrightProxy, resolveBrowserProxy } from '../net/proxy.js';
 
 /**
  * CSGOPositive — esports-only bookmaker behind Cloudflare.
@@ -139,11 +140,13 @@ export class CsgoPositiveAdapter implements SourceAdapter {
   private async ensurePage(): Promise<Page> {
     if (this.ctx && this.page && !this.page.isClosed()) return this.page;
     mkdirSync(PROFILE, { recursive: true });
+    const proxy = playwrightProxy(resolveBrowserProxy('csgopositive', 'csgopositive'));
     const ctx = await chromium.launchPersistentContext(PROFILE, {
       headless: process.env.CSGO_HEADED === 'false',
       viewport: { width: 1400, height: 1000 },
       userAgent: UA,
       locale: 'en-US',
+      ...(proxy ? { proxy } : {}),
       args: [
         '--disable-blink-features=AutomationControlled',
         '--no-sandbox',

@@ -38,7 +38,8 @@
 | Переменная | Смысл |
 |---|---|
 | `ENABLED_SOURCES` | Какие площадки поднимать. Убери лишние — сразу освободится ~1 ГБ на каждую. |
-| `KALSHI_PROXY_URL` | Прокси для Kalshi (нужен не-РФ адрес). |
+| `SOURCE_PROXY_<SOURCE>` | Прокси для одной площадки: и HTTP-запросы, и её Chromium. Например `SOURCE_PROXY_BCGAME`, `SOURCE_PROXY_KALSHI`, `SOURCE_PROXY_CSGOPOSITIVE`. Значение `http://user:pass@host:port`. |
+| `KALSHI_PROXY_URL` | Старый способ задать прокси только для Kalshi; `SOURCE_PROXY_KALSHI` имеет приоритет. |
 | `COLLECTOR_MODE` | `hub` — один процесс API, он же поднимает воркеров площадок. |
 | `LIVE_SUPERVISOR_ENABLED` | `false` — лайв не собирается вовсе (так и задумано). |
 | `MIN_PREDICTION_MARKET_VOLUME_USD` | Обязательный порог оборота рынка предкшенов, сейчас **200**. Меньше порог — больше строк, но рынки тоньше; 500 — строгий вариант. |
@@ -46,6 +47,12 @@
 | `SCRAPE_HEADED` | `true` — окно браузера видно, чтобы вручную решить проверку безопасности. |
 | `SCRAPE_SETTLE_MS`, `SCRAPE_VENUE_BUDGET_MS`, `SCRAPE_HUMAN_WAIT_MS` | Тайминги сбора: ожидание отрисовки, бюджет на площадку, сколько ждать ручного решения проверки. |
 | `KALSHI_CYCLE_BUDGET_MS` | Бюджет прохода по спортивным сериям Kalshi (через медленный прокси нужен большой). |
+
+Прокси лучше держать в `.env.local.cmd` (он не попадает в git): `start.cmd`
+сам подхватывает этот файл. Одна площадка — одна переменная, поэтому разные
+площадки могут одновременно ходить через разные страны. HTTP-адаптерам нужен
+HTTP/HTTPS-прокси; SOCKS5 понимают только браузерные площадки (Winline,
+CSGOPositive).
 
 Лайв при желании включается так: `LIVE_SUPERVISOR_ENABLED=true` **и** минимум две
 площадки с `SCRAPE_LIVE_<VENUE>=true` (например `SCRAPE_LIVE_ROOBET=true`,

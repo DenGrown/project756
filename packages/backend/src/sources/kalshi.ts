@@ -142,7 +142,7 @@ async function kalshiJson<T>(url: string): Promise<T> {
     try {
       // A slow proxy must fail fast instead of hanging for the full poll
       // budget on every one of the ~70 series.
-      return await fetchJson<T>(url, { timeoutMs: 8_000 });
+      return await fetchJson<T>(url, { timeoutMs: 8_000, source: 'kalshi' });
     } catch (error) {
       if (!(error instanceof HttpError) || error.status !== 429 || attempt > 0) throw error;
       // Respect the server's Retry-After. If it is longer than our bounded
@@ -589,7 +589,7 @@ export class KalshiAdapter implements SourceAdapter {
   async checkConnection(now: Date): Promise<SourceHealth> {
     const started = Date.now();
     try {
-      await fetchJson<MarketsResponse>(`${BASE}/markets?limit=1`);
+      await fetchJson<MarketsResponse>(`${BASE}/markets?limit=1`, { source: 'kalshi' });
       return {
         sourceId: this.id,
         displayName: this.displayName,

@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import type { RawQuote, SourceHealth } from '../domain/types.js';
 import type { SourceAdapter } from './types.js';
 import { canonicalSport } from '../normalization/sports.js';
+import { playwrightProxy, resolveBrowserProxy } from '../net/proxy.js';
 
 /**
  * Winline — browser-only source.
@@ -224,11 +225,13 @@ export class WinlineAdapter implements SourceAdapter {
     mkdirSync(PROFILE, { recursive: true });
     // Headless by default: this browser only renders cards in the background.
     const headed = process.env.WINLINE_HEADED !== 'false';
+    const proxy = playwrightProxy(resolveBrowserProxy('winline', 'winline'));
     const ctx = await chromium.launchPersistentContext(PROFILE, {
       headless: !headed,
       viewport: { width: 1400, height: 1000 },
       userAgent: UA,
       locale: 'ru-RU',
+      ...(proxy ? { proxy } : {}),
       args: [
         '--disable-blink-features=AutomationControlled',
         '--no-sandbox',

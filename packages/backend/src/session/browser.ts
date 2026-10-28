@@ -19,6 +19,7 @@ import { VENUE_PROFILES, type VenueKey } from './venues.js';
 import { rowsToQuotes, type RawMarketRow } from './extract.js';
 import { BetbyCollector, captureToQuotes } from './betby-collect.js';
 import { prematchOnly } from '../normalization/sports.js';
+import { playwrightProxy, resolveBrowserProxy } from '../net/proxy.js';
 
 const PROFILE_ROOT = resolve(process.env.SCRAPE_PROFILE_DIR ?? './data/profiles');
 
@@ -133,14 +134,11 @@ async function openContext(venue: VenueKey, headed: boolean): Promise<BrowserCon
   mkdirSync(dir, { recursive: true });
 
   /*
-   * Optional proxy, per venue first (`SCRAPE_PROXY_DUEL`, `SCRAPE_PROXY_RIOBET`,
-   * ...), then a shared one. Playwright routes the whole browser through it.
+   * Optional proxy: `SOURCE_PROXY_<VENUE>` first (the same variable the HTTP
+   * adapters use), then the legacy `SCRAPE_PROXY_<VENUE>` / shared names.
+   * Playwright needs `server` without credentials; they go in their own fields.
    */
-  const proxyServer =
-    process.env[`SCRAPE_PROXY_${venue.toUpperCase()}`] ??
-    process.env.SCRAPE_PROXY_URL ??
-    process.env.BROWSER_PROXY_URL;
-  const proxy = proxyServer && proxyServer.trim() !== '' ? { server: proxyServer } : undefined;
+  const proxy = playwrightProxy(resolveBrowserProxy(venue, venue));
 
   const launchArgs = launchArgsFor();
 

@@ -1,6 +1,7 @@
 import type { RawQuote, SourceHealth } from '../domain/types.js';
 import type { SourceAdapter } from './types.js';
 import { parsePari, pariRowToQuotes, type PariPayload } from './pari.js';
+import { fetchWithProxy } from './http.js';
 
 /**
  * Fonbet — the same line protocol PARI runs (Fonbet-family packet, factors
@@ -51,10 +52,10 @@ export class FonbetAdapter implements SourceAdapter {
     let lastError: unknown = null;
     for (const host of hosts) {
       try {
-        const response = await fetch(`${host}${PATH}`, {
+        const response = await fetchWithProxy(`${host}${PATH}`, {
           headers: HEADERS,
           signal: AbortSignal.timeout(90_000),
-        });
+        }, 'fonbet');
         if (!response.ok) {
           lastError = new Error(`HTTP ${response.status} from ${host}`);
           continue;

@@ -5,13 +5,16 @@ import type { RawQuote } from '../domain/types.js';
 
 /**
  * These tests lock in two things the project must never regress on:
- *   1. The source list is EXACTLY the nine venues the user asked for.
+ *   1. The source list is EXACTLY the venues the user asked for.
  *   2. Sources that cannot be probed cheaply are never auto-recovered by a
  *      probe, so a broken venue cannot masquerade as healthy.
  */
 describe('source registry: the exact requested venues', () => {
   const expected = [
+    '1win',
+    '500casino',
     'bcgame',
+    'cloudbet',
     'csgopositive',
     'duel',
     'fonbet',
@@ -48,6 +51,7 @@ describe('browser-session adapters are not probeable', () => {
       .all()
       .filter((a) => a.kind === 'browser_session');
     expect(scraped.map((a) => a.id).sort()).toEqual([
+      '500casino',
       'bcgame',
       'csgopositive',
       'duel',

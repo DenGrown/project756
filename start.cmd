@@ -12,7 +12,7 @@ REM ==================================================================
 REM Venues to collect. Remove the ones you do not want.
 REM gamdom is its own OneBitTech platform (not BetBy); it has a dedicated
 REM HTTP adapter now, so it is listed here like the other books.
-set "ENABLED_SOURCES=polymarket,kalshi,duel,bcgame,roobet,riobet,gamdom,olimpbet,pari,fonbet,shuffle,winline,csgopositive"
+set "ENABLED_SOURCES=1win,polymarket,kalshi,duel,bcgame,roobet,riobet,500casino,cloudbet,gamdom,olimpbet,pari,fonbet,shuffle,winline,csgopositive"
 
 REM Kalshi is reachable only from a non-RU exit. These free proxies rotate:
 REM when Kalshi shows degraded, test both and swap the working one in here.
@@ -32,6 +32,11 @@ set "COLLECTOR_INTERVAL_MS_KALSHI=30000"
 REM Gamdom reads a rotating slice of its per-league line: 60 s keeps the request
 REM volume sane while still covering the book over a few cycles.
 set "COLLECTOR_INTERVAL_MS_GAMDOM=60000"
+REM Cloudbet walks a catalogue and reads the top competitions per sport; one
+REM cycle is ~40 small JSON requests, so a minute is the polite cadence.
+set "COLLECTOR_INTERVAL_MS_CLOUDBET=60000"
+REM 1win: prematch catalogue + one Socket.IO session that pushes base odds.
+set "COLLECTOR_INTERVAL_MS_1WIN=60000"
 REM Olimpbet's top line is one ~14 MB JSON; once a minute is plenty.
 set "COLLECTOR_INTERVAL_MS_OLIMPBET=60000"
 REM PARI's listBase packet is ~15 MB; once a minute is plenty.

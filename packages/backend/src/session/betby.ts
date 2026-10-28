@@ -382,6 +382,7 @@ const BETBY_SPORTSBOOK_URLS: Partial<Record<SourceId, string>> = {
   duel: 'https://duel.com/sports',
   riobet: 'https://riobet.com/en/sport',
   gamdom: 'https://gamdom.com/sports',
+  '500casino': 'https://500.casino/sports',
 };
 
 /**
@@ -408,6 +409,7 @@ const BETBY_LINK_STYLE: Partial<Record<SourceId, 'path' | 'bt-path'>> = {
   riobet: 'bt-path',
   duel: 'bt-path',
   gamdom: 'path',
+  '500casino': 'path',
 };
 
 /**

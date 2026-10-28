@@ -67,6 +67,13 @@ export const BETBY_ENDPOINTS: Readonly<Partial<Record<VenueKey, BetbyEndpoint>>>
     lang: 'en',
     pageOrigin: 'https://duel.com',
   },
+  '500casino': {
+    venue: '500casino',
+    apiOrigin: 'https://api-h-c7818b61-608.sptpub.com',
+    brandId: '2195256717934206976',
+    lang: 'en',
+    pageOrigin: 'https://500.casino',
+  },
 };
 
 const UA =

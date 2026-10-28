@@ -7,6 +7,7 @@
  */
 
 export type SourceId =
+  | '1win'
   | 'polymarket'
   | 'kalshi'
   | 'pinnacle'
@@ -15,6 +16,8 @@ export type SourceId =
   | 'riobet'
   | 'duel'
   | 'roobet'
+  | '500casino'
+  | 'cloudbet'
   | 'olimpbet'
   | 'pari'
   | 'fonbet'

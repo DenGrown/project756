@@ -1,7 +1,7 @@
 import type { RawQuote, SourceHealth, SourceId } from '../domain/types.js';
 import type { SourceAdapter } from './types.js';
 import { scrapeVenue, closeVenue } from '../session/browser.js';
-import type { VenueKey } from '../session/venues.js';
+import { VENUE_PROFILES, type VenueKey } from '../session/venues.js';
 import { BETBY_ENDPOINTS, fetchBetbyBookHttp } from '../session/betby-http.js';
 import { captureToQuotes } from '../session/betby-collect.js';
 import { config } from '../config.js';
@@ -43,7 +43,9 @@ export class BrowserSessionAdapter implements SourceAdapter {
     'Odds are parsed from the responses the sportsbook page itself loads, not an official API integration.';
 
   get baseUrl(): string | null {
-    return `https://${this.venue}.com`;
+    // `500casino` is not a dot-com, so take the origin of the configured
+    // sportsbook page instead of guessing it from the venue key.
+    return new URL(VENUE_PROFILES[this.venue].sportUrl).origin;
   }
 
   /** `BETBY_TRANSPORT_<VENUE>` wins over the global `BETBY_TRANSPORT`. */
@@ -149,5 +151,6 @@ export const BROWSER_SOURCES: Array<{
   { id: 'duel', venue: 'duel', name: 'Duel.com' },
   { id: 'bcgame', venue: 'bcgame', name: 'BC.Game' },
   { id: 'roobet', venue: 'roobet', name: 'Roobet' },
+  { id: '500casino', venue: '500casino', name: '500 Casino' },
   // Gamdom has its own OneBitTech adapter (sources/gamdom.ts); it is not BetBy.
 ];

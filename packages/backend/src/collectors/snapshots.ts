@@ -9,7 +9,8 @@ const MAX_AGE_MS = Math.min(config.collectors.maxSnapshotAgeMs, config.freshness
 // Live snapshots are deliberately much shorter lived than prematch ones.
 const LIVE_MAX_AGE_MS = config.collectors.maxLiveSnapshotAgeMs;
 export const SNAPSHOT_SOURCES: readonly SourceId[] = [
-  'polymarket', 'kalshi', 'riobet', 'duel', 'bcgame', 'roobet', 'gamdom', 'olimpbet', 'pari', 'fonbet', 'shuffle', 'winline', 'csgopositive',
+  '1win', 'polymarket', 'kalshi', 'riobet', 'duel', 'bcgame', 'roobet', '500casino',
+  'cloudbet', 'gamdom', 'olimpbet', 'pari', 'fonbet', 'shuffle', 'winline', 'csgopositive',
 ];
 
 export interface SourceSnapshot {

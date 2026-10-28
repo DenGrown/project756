@@ -4,7 +4,7 @@
  * All five are white-label sportsbooks running the same BetBy engine, so they
  * share URL patterns. Each entry is verified against the live site.
  */
-export type VenueKey = 'riobet' | 'duel' | 'bcgame' | 'roobet' | 'gamdom';
+export type VenueKey = 'riobet' | 'duel' | 'bcgame' | 'roobet' | 'gamdom' | '500casino';
 
 export interface VenueProfile {
   key: VenueKey;
@@ -117,6 +117,16 @@ export const VENUE_PROFILES: Record<VenueKey, VenueProfile> = {
     language: 'en',
     tabs: ['Pre-match', 'Sports', 'Прематч', 'Спорт'],
     routes: ['https://gamdom.com/sports'],
+    live: true,
+  },
+  '500casino': {
+    key: '500casino',
+    displayName: '500 Casino',
+    sportUrl: 'https://500.casino/sports',
+    locale: 'en-US',
+    language: 'en',
+    tabs: ['Sports', 'Sportsbook', 'Pre-match'],
+    routes: ['https://500.casino/sports'],
     live: true,
   },
 };

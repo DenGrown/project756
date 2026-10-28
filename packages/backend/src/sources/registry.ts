@@ -4,6 +4,8 @@ import { PolymarketAdapter } from './polymarket.js';
 import { KalshiAdapter } from './kalshi.js';
 import { GamdomAdapter } from './gamdom.js';
 import { OlimpbetAdapter } from './olimpbet.js';
+import { CloudbetAdapter } from './cloudbet.js';
+import { OneWinAdapter } from './onewin.js';
 import { PariAdapter } from './pari.js';
 import { ShuffleAdapter } from './shuffle.js';
 import { FonbetAdapter } from './fonbet.js';
@@ -25,6 +27,8 @@ function buildAdapters(): SourceAdapter[] {
     new PolymarketAdapter(),
     new KalshiAdapter(),
     new GamdomAdapter(),
+    new CloudbetAdapter(),
+    new OneWinAdapter(),
     new OlimpbetAdapter(),
     new PariAdapter(),
     new ShuffleAdapter(),

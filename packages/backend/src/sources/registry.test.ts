@@ -27,6 +27,7 @@ describe('source registry: the exact requested venues', () => {
     'riobet',
     'roobet',
     'shuffle',
+    'stake',
     'vbet',
     'winline',
   ];
@@ -57,6 +58,7 @@ describe('browser-session adapters are not probeable', () => {
       'duel',
       'riobet',
       'roobet',
+      'stake',
       'winline',
     ]);
     for (const a of scraped) expect(a.probeable).toBe(false);

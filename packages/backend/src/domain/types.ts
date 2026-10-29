@@ -22,6 +22,7 @@ export type SourceId =
   | 'pari'
   | 'fonbet'
   | 'shuffle'
+  | 'stake'
   | 'winline'
   | 'csgopositive'
   | 'vbet';

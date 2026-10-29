@@ -10,7 +10,7 @@ const MAX_AGE_MS = Math.min(config.collectors.maxSnapshotAgeMs, config.freshness
 const LIVE_MAX_AGE_MS = config.collectors.maxLiveSnapshotAgeMs;
 export const SNAPSHOT_SOURCES: readonly SourceId[] = [
   '1win', 'polymarket', 'kalshi', 'riobet', 'duel', 'bcgame', 'roobet', '500casino',
-  'cloudbet', 'gamdom', 'olimpbet', 'pari', 'fonbet', 'shuffle', 'winline', 'csgopositive',
+  'cloudbet', 'gamdom', 'olimpbet', 'pari', 'fonbet', 'shuffle', 'stake', 'winline', 'csgopositive',
 ];
 
 export interface SourceSnapshot {

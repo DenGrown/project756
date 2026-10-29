@@ -6,6 +6,7 @@ import { GamdomAdapter } from './gamdom.js';
 import { OlimpbetAdapter } from './olimpbet.js';
 import { CloudbetAdapter } from './cloudbet.js';
 import { OneWinAdapter } from './onewin.js';
+import { StakeAdapter } from './stake.js';
 import { PariAdapter } from './pari.js';
 import { ShuffleAdapter } from './shuffle.js';
 import { FonbetAdapter } from './fonbet.js';
@@ -29,6 +30,7 @@ function buildAdapters(): SourceAdapter[] {
     new GamdomAdapter(),
     new CloudbetAdapter(),
     new OneWinAdapter(),
+    new StakeAdapter(),
     new OlimpbetAdapter(),
     new PariAdapter(),
     new ShuffleAdapter(),

@@ -1,0 +1,40 @@
+{
+	admin off
+	auto_https off
+}
+
+http://:8080 {
+	bind 127.0.0.1
+
+	@insecure {
+		header X-Forwarded-Proto http
+	}
+	redir @insecure https://{host}{uri} 308
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Permissions-Policy "geolocation=(), microphone=(), camera=()"
+	}
+
+	# Never let an old HTML document keep pointing at a removed JS bundle.
+	# Hashed assets under /assets remain cacheable; only the entry document is
+	# revalidated on every navigation.
+	@entry path / /index.html
+	header @entry Cache-Control "no-cache, no-store, must-revalidate"
+
+	handle /api/* {
+		reverse_proxy 127.0.0.1:4000 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		root * C:/Project756/packages/frontend/dist
+		try_files {path} /index.html
+		file_server
+	}
+}

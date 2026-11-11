@@ -1372,16 +1372,6 @@ select.select, .field input[type="text"], .field input[type="number"] {
   transform: translateY(-1px);
 }
 .arb-card.is-loss { opacity: .9; }
-/*
- * A prematch row whose event already started is history, not a tradeable
- * opportunity. Dim the whole card, but restore most of the contrast on hover
- * or keyboard focus so it can still be read and opened. Grid and list layouts
- * share this rule; LIVE, pinned and starred rows never get the class.
- */
-.arb-card.is-outdated { opacity: .6; }
-.arb-card.is-outdated:hover,
-.arb-card.is-outdated:focus-visible { opacity: .88; }
-
 .arb-center { display: contents; }
 .arb-head {
   display: flex;

@@ -9,13 +9,6 @@ import { getStreamSeenAt } from '../streamClock';
 
 export type ArbRowLayout = 'grid' | 'list';
 
-/**
- * A prematch row is kept on screen after kick-off for continuity only. A short
- * grace period avoids dimming the card at the exact second the event starts,
- * while a market that is really in the past stops looking like an opportunity.
- */
-const OUTDATED_START_GRACE_MS = 2 * 60_000;
-
 interface Props {
   opp: ArbitrageOpportunity;
   venueLabel: (id: string) => string;
@@ -286,18 +279,6 @@ export function ArbRow({
    * scanner is recalculating instead of letting them look current.
    */
   const notCurrent = stale || noFeed;
-  /*
-   * An ordinary feed row can outlive its event: the start time moves into the
-   * past before the next collection cycle drops it. Dim such a card so a stale
-   * prematch opportunity is not mistaken for a tradeable one. Live rows,
-   * starred rows and pinned rows stay fully readable, because the operator
-   * deliberately keeps them in view.
-   */
-  const startMs = opp.startTime ? Date.parse(opp.startTime) : Number.NaN;
-  const startedAgo = !opp.isLive
-    && Number.isFinite(startMs)
-    && now - startMs > OUTDATED_START_GRACE_MS;
-  const outdated = !isPinned && !isFavorite && (notCurrent || startedAgo);
   const game = gameLabel(opp);
   // `sport` is the broad category ("esports"); the list glyph should show the
   // actual discipline when the payload carries one (CS2, Dota 2, LoL, Valorant).
@@ -306,7 +287,7 @@ export function ArbRow({
 
   return (
     <article
-      className={`arb-card ${layout === 'list' ? 'is-list' : 'is-grid'} ${isLoss ? 'is-loss' : ''} ${notCurrent ? 'is-not-current' : ''} ${outdated ? 'is-outdated' : ''}`}
+      className={`arb-card ${layout === 'list' ? 'is-list' : 'is-grid'} ${isLoss ? 'is-loss' : ''} ${notCurrent ? 'is-not-current' : ''}`}
       data-layout={layout}
       data-tour={dataTour}
       onClick={(event) => {
@@ -322,9 +303,7 @@ export function ArbRow({
       }}
       role="button"
       tabIndex={0}
-      title={outdated && startedAgo
-        ? 'Событие уже началось — вилка неактуальна. Открыть детали'
-        : 'Открыть детали вилки'}
+      title="Открыть детали вилки"
     >
       <div className="arb-center">
         <div className="arb-head">

@@ -1371,7 +1371,42 @@ select.select, .field input[type="text"], .field input[type="number"] {
   background: linear-gradient(180deg, #1c1c20 0%, #151517 100%);
   transform: translateY(-1px);
 }
-.arb-card.is-loss { opacity: .9; }
+/*
+ * A row whose current ROI is negative stays visible while its quotes exist.
+ * It is dimmed as a surface, never with a text label and never with opacity on
+ * the whole card: ROI, stakes and prices must remain readable.
+ */
+.cards-grid .arb-card.is-loss {
+  border-color: #252529;
+  background: linear-gradient(180deg, #121214 0%, #0d0d0f 100%);
+  box-shadow: none;
+}
+.cards-grid .arb-card.is-loss:hover {
+  border-color: #38383f;
+  background: linear-gradient(180deg, #161619 0%, #111113 100%);
+}
+.arb-card.is-loss .arb-legs {
+  border-color: #242428;
+  background: rgba(8, 8, 10, .74);
+}
+.cards-grid .arb-card.is-list.is-loss .arb-leg {
+  background: color-mix(in srgb, var(--panel-2) 70%, #0a0a0c);
+}
+.arb-card.is-loss .arb-sport,
+.arb-card.is-loss .arb-game,
+.arb-card.is-loss .arb-market,
+.arb-card.is-loss .arb-held,
+.arb-card.is-loss .arb-confirm,
+.arb-card.is-loss .arb-foot {
+  color: color-mix(in srgb, var(--text-dim) 68%, var(--bg));
+}
+.arb-card.is-loss .arb-foot { border-top-color: #242428; }
+/* The pinned list has its own violet surface; a negative ROI still dims it. */
+.pinned-vilki-item .cards-grid .arb-card.is-loss {
+  background: #131120;
+  border-color: #3a3350;
+}
+.pinned-vilki-item .cards-grid .arb-card.is-loss:hover { background: #171424; }
 .arb-center { display: contents; }
 .arb-head {
   display: flex;
@@ -4634,3 +4669,34 @@ a.arb-venue-link:hover .arb-venue-badge { filter: brightness(1.1); }
   .arb-recalc-dot,
   .pv-recalc-dot { animation: none; }
 }
+
+/* Negative-ROI cards on the light theme: a slightly deeper warm surface keeps
+   the same hierarchy without turning the card into a dark block. */
+:root[data-theme='light'] .cards-grid .arb-card.is-loss,
+:root[data-theme='light'] .arb-card.is-loss {
+  background: #ECE8E2 !important;
+  border-color: #D6D0C9;
+  box-shadow: none;
+}
+:root[data-theme='light'] .cards-grid .arb-card.is-loss:hover {
+  background: #E7E2DA !important;
+  border-color: #C7BFB5;
+}
+:root[data-theme='light'] .arb-card.is-loss .arb-legs {
+  border-color: #DDD6CD;
+  background: rgba(126, 118, 110, .07);
+}
+:root[data-theme='light'] .arb-card.is-loss .arb-leg {
+  background: #E8E3DC !important;
+  border-color: #DAD3CA;
+}
+:root[data-theme='light'] .arb-card.is-loss .arb-sport,
+:root[data-theme='light'] .arb-card.is-loss .arb-game,
+:root[data-theme='light'] .arb-card.is-loss .arb-market,
+:root[data-theme='light'] .arb-card.is-loss .arb-held,
+:root[data-theme='light'] .arb-card.is-loss .arb-confirm,
+:root[data-theme='light'] .arb-card.is-loss .arb-foot {
+  color: #8E8880;
+}
+:root[data-theme='light'] .arb-card.is-loss .arb-foot { border-top-color: #DDD6CD; }
+:root[data-theme='light'] .arb-card.is-loss:not(.is-not-current) .arb-profit { color: var(--text-dim); }

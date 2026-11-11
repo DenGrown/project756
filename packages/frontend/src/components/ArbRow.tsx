@@ -303,7 +303,9 @@ export function ArbRow({
       }}
       role="button"
       tabIndex={0}
-      title="Открыть детали вилки"
+      title={isLoss && !notCurrent
+        ? 'ROI сейчас отрицательный: карточка остаётся и обновляется, пока есть котировки. Открыть детали вилки'
+        : 'Открыть детали вилки'}
     >
       <div className="arb-center">
         <div className="arb-head">
@@ -372,8 +374,8 @@ export function ArbRow({
         <span className="arb-profit">{displayMoney(profitValue, profitCurrency)}</span>
         <span
           className={`arb-roi ${roiClass}`}
-          title={opp.sticky && isLoss
-            ? 'ROI стал отрицательным; строка остаётся и обновляется, пока есть котировки'
+          title={isLoss && !notCurrent
+            ? 'ROI сейчас отрицательный; строка остаётся и обновляется, пока есть котировки'
             : 'ROI по лучшей цене (top of book)'}
         >
           {displayRoi > 0 ? '+' : ''}{displayRoi.toFixed(2)}%

@@ -160,7 +160,8 @@ function persist(quotes: Awaited<ReturnType<typeof captureToQuotes>>): void {
 /** Poll the in-play book over HTTP. No browser, no tab, no navigation. */
 async function runHttpLive(): Promise<void> {
   if (!endpoint) return;
-  const descriptions = await fetchBetbyDescriptions(endpoint).catch(() => null);
+  let descriptions = await fetchBetbyDescriptions(endpoint).catch(() => null);
+  let descriptionsFetchedAt = descriptions ? Date.now() : 0;
   if (!descriptions) {
     log.warn('collector', `${source} live: market descriptions did not answer`);
   }
@@ -192,6 +193,8 @@ async function runHttpLive(): Promise<void> {
 
   let knownVersions = new Set<number>();
   let lastQuotes: RawQuote[] = [];
+  let lastForcedBaselineAt = 0;
+  let lastNoBaselineLogAt = 0;
   while (running) {
     const started = Date.now();
     try {
@@ -243,7 +246,23 @@ async function runHttpLive(): Promise<void> {
           });
         }
       } else {
-        const result = await fetchBetbyLiveHttp(endpoint, {
+        /*
+         * Descriptions can fail transiently at worker startup. Without them a
+         * full live read contains no usable quotes, so the old code stored an
+         * empty baseline and then logged "version unchanged without a
+         * baseline" forever. Retry descriptions and force a fresh full read
+         * whenever the in-memory baseline is empty.
+         */
+        if (!descriptions && Date.now() - descriptionsFetchedAt >= 15_000) {
+          descriptionsFetchedAt = Date.now();
+          descriptions = await fetchBetbyDescriptions(endpoint).catch(() => null);
+          if (descriptions) {
+            knownVersions = new Set<number>();
+            lastQuotes = [];
+            log.info('collector', `${source} live: market descriptions recovered`);
+          }
+        }
+        let result = await fetchBetbyLiveHttp(endpoint, {
           descriptions: descriptions ?? undefined,
           // Follow the live delta chain so a version update does not force a
           // full snapshot on every 500 ms poll.
@@ -251,11 +270,29 @@ async function runHttpLive(): Promise<void> {
           budgetMs: Math.max(8_000, Math.min(20_000, refreshMs * 2)),
           knownVersions,
         });
+        if (result.unchanged && lastQuotes.length === 0
+            && Date.now() - lastForcedBaselineAt >= 30_000) {
+          lastForcedBaselineAt = Date.now();
+          if (!descriptions) {
+            descriptionsFetchedAt = Date.now();
+            descriptions = await fetchBetbyDescriptions(endpoint).catch(() => null);
+          }
+          knownVersions = new Set<number>();
+          result = await fetchBetbyLiveHttp(endpoint, {
+            descriptions: descriptions ?? undefined,
+            deltaHops: 0,
+            budgetMs: Math.max(8_000, Math.min(20_000, refreshMs * 2)),
+            knownVersions: new Set<number>(),
+          });
+        }
         if (result.unchanged) {
           // No new book version. Re-publish the last valid quotes so the
           // "checked" timestamp advances without downloading the same chunks.
           if (lastQuotes.length > 0) persist(lastQuotes);
-          else log.warn('collector', `${source} live: version unchanged without a baseline`);
+          else if (Date.now() - lastNoBaselineLogAt >= 30_000) {
+            lastNoBaselineLogAt = Date.now();
+            log.warn('collector', `${source} live: version unchanged without a baseline`);
+          }
         } else {
           const quotes = captureToQuotes(result.capture, {
             sourceId: source,

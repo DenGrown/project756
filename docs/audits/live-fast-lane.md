@@ -138,6 +138,10 @@ A temporary pin was polled every ~400 ms:
 - Browser smoke with a temporary session: 12 cards rendered, **no console or
   page errors**.
 - Live row ids were stable across 16 API samples; no duplicate live ids.
+- BetBy live workers now retry market descriptions and force a full baseline
+  when the in-memory book is empty. This recovers 500 Casino/Duel/Riobet after
+  a restart where the first descriptions request failed; all three returned
+  `fresh=true` with ~0.3 s snapshots after the fix.
 
 ## Remaining limits
 

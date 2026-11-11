@@ -4700,3 +4700,73 @@ a.arb-venue-link:hover .arb-venue-badge { filter: brightness(1.1); }
 }
 :root[data-theme='light'] .arb-card.is-loss .arb-foot { border-top-color: #DDD6CD; }
 :root[data-theme='light'] .arb-card.is-loss:not(.is-not-current) .arb-profit { color: var(--text-dim); }
+
+/*
+ * Negative ROI: the card surface is already dimmed, so the content inside is
+ * dimmed with it. Otherwise the title, stakes and prices stay bright and the
+ * card still looks active. The recalculation state (is-not-current) keeps its
+ * own palette and is not touched. Only the ROI badges carry a soft red tint:
+ * a small accent, not an error banner.
+ */
+.arb-card.is-loss:not(.is-not-current) .arb-title {
+  color: color-mix(in srgb, var(--text-dim) 82%, var(--bg));
+}
+.arb-card.is-loss:not(.is-not-current) .arb-kicker,
+.arb-card.is-loss:not(.is-not-current) .arb-dot,
+.arb-card.is-loss:not(.is-not-current) .arb-venue,
+.arb-card.is-loss:not(.is-not-current) .arb-amount,
+.arb-card.is-loss:not(.is-not-current) .arb-price,
+.arb-card.is-loss:not(.is-not-current) .arb-price-fee {
+  color: color-mix(in srgb, var(--text-dim) 68%, var(--bg));
+}
+.arb-card.is-loss:not(.is-not-current) .arb-countdown:not(.live) {
+  color: color-mix(in srgb, var(--text-dim) 76%, var(--bg));
+}
+.arb-card.is-loss:not(.is-not-current) .arb-stage:not(.live) {
+  color: color-mix(in srgb, var(--text-dim) 70%, var(--bg));
+  border-color: #2a2a2f;
+}
+.arb-card.is-loss:not(.is-not-current) .arb-plus { color: color-mix(in srgb, var(--text-faint) 80%, var(--bg)); }
+/* Hover stays visible on the dimmed text, otherwise links feel dead. */
+.arb-card.is-loss:not(.is-not-current) a.arb-venue-link:hover .arb-venue,
+.arb-card.is-loss:not(.is-not-current) .arb-amount:hover {
+  color: color-mix(in srgb, var(--blue) 72%, var(--text-dim));
+}
+.arb-card.is-loss:not(.is-not-current) .arb-roi.neg,
+.arb-card.is-loss:not(.is-not-current) .arb-roi-bankroll.neg {
+  color: #e58b93;
+  border-color: rgba(229, 139, 147, .3);
+  background: rgba(229, 139, 147, .07);
+}
+
+/* Light theme: dim towards the warm card surface, keep the text contrast. */
+:root[data-theme='light'] .arb-card.is-loss:not(.is-not-current) .arb-title {
+  color: #79736B;
+}
+:root[data-theme='light'] .arb-card.is-loss:not(.is-not-current) .arb-kicker,
+:root[data-theme='light'] .arb-card.is-loss:not(.is-not-current) .arb-dot,
+:root[data-theme='light'] .arb-card.is-loss:not(.is-not-current) .arb-venue,
+:root[data-theme='light'] .arb-card.is-loss:not(.is-not-current) .arb-amount,
+:root[data-theme='light'] .arb-card.is-loss:not(.is-not-current) .arb-price,
+:root[data-theme='light'] .arb-card.is-loss:not(.is-not-current) .arb-price-fee {
+  color: #8E8880;
+}
+:root[data-theme='light'] .arb-card.is-loss:not(.is-not-current) .arb-countdown:not(.live) {
+  color: #8E8880;
+}
+:root[data-theme='light'] .arb-card.is-loss:not(.is-not-current) .arb-stage:not(.live) {
+  color: #8E8880;
+  background: #E8E3DC;
+  border-color: #DDD6CD;
+}
+:root[data-theme='light'] .arb-card.is-loss:not(.is-not-current) .arb-plus { color: #A8A29A; }
+:root[data-theme='light'] .arb-card.is-loss:not(.is-not-current) a.arb-venue-link:hover .arb-venue,
+:root[data-theme='light'] .arb-card.is-loss:not(.is-not-current) .arb-amount:hover {
+  color: var(--accent-2);
+}
+:root[data-theme='light'] .arb-card.is-loss:not(.is-not-current) .arb-roi.neg,
+:root[data-theme='light'] .arb-card.is-loss:not(.is-not-current) .arb-roi-bankroll.neg {
+  color: #B0454B;
+  border-color: #E4B6BA;
+  background: #FBEDEE;
+}

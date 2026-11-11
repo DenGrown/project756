@@ -73,7 +73,7 @@ const LOW_LATENCY_POLL_MS: Partial<Record<SourceId, Partial<Record<WorkerRole, n
   duel: { prematch: 5_000, live: 500 },
   fonbet: { prematch: 5_000, live: 500 },
   kalshi: { prematch: 5_000 },
-  melbet: { live: 1_000 },
+  melbet: { live: 10_000 },
   olimpbet: { prematch: 5_000, live: 1_000 },
   pari: { prematch: 5_000 },
   polymarket: { prematch: 5_000, live: 500 },

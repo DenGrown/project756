@@ -738,18 +738,31 @@ async function runJsonLive(
   label: string,
   fetchQuotes: (now: Date) => Promise<RawQuote[]>,
 ): Promise<void> {
+  let errorStreak = 0;
   while (running) {
     const started = Date.now();
     try {
       persist(await fetchQuotes(new Date()));
+      errorStreak = 0;
     } catch (error) {
+      errorStreak += 1;
+      /*
+       * A blocked or rate-limited JSON route should not be hammered at the
+       * normal live cadence. Back off to 30 s, then 60 s, while the next
+       * successful snapshot restores the regular refresh immediately.
+       */
       log.warn('collector', `${label} live: read failed`, {
         error: error instanceof Error ? error.message : String(error),
+        errorStreak,
+        retryInMs: Math.min(60_000, 30_000 * 2 ** Math.min(errorStreak - 1, 1)),
       });
       if (once) process.exitCode = 1;
     }
     if (once) break;
-    await wait(Math.max(100, refreshMs - (Date.now() - started)));
+    const targetMs = errorStreak > 0
+      ? Math.min(60_000, 30_000 * 2 ** Math.min(errorStreak - 1, 1))
+      : refreshMs;
+    await wait(Math.max(100, targetMs - (Date.now() - started)));
   }
 }
 

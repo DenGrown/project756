@@ -560,9 +560,9 @@ describe('Melbet live fetch', () => {
       vi.stubGlobal('fetch', fetchMock);
 
       await expect(fetchMelbetLiveQuotes(NOW)).resolves.toHaveLength(2);
-      // Past the 30 s discovery TTL: the menu is retried, fails, and the last
+      // Past the 2 min discovery TTL: the menu is retried, fails, and the last
       // known ids are reused while the odds are still fetched fresh.
-      clock += 31_000;
+      clock += 121_000;
       await expect(fetchMelbetLiveQuotes(NOW)).resolves.toHaveLength(2);
       expect(menuCalls).toBe(2);
     } finally {

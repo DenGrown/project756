@@ -66,7 +66,8 @@ const MELBET_SOURCE_ID = 'melbet' as unknown as SourceId;
 
 /** Line discovery is stable for minutes; live disciplines change far faster. */
 const LINE_DISCOVERY_TTL_MS = 5 * 60_000;
-const LIVE_DISCOVERY_TTL_MS = 30_000;
+/** The live left menu is expensive/rate-limited; its ids change rarely. */
+const LIVE_DISCOVERY_TTL_MS = 2 * 60_000;
 const EMPTY_DISCOVERY_TTL_MS = 5_000;
 const STALE_DISCOVERY_FALLBACK_MS = 5 * 60_000;
 /**
@@ -97,18 +98,20 @@ function envInt(name: string, fallback: number, min: number, max: number): numbe
 
 const liveDirectTimeoutMs = (): number =>
   envInt('MELBET_LIVE_TIMEOUT_MS', 4_000, 500, 15_000);
+/** Proxy connect+response is slow on blocked direct routes; do not abort it early. */
 const liveProxyTimeoutMs = (): number =>
-  envInt('MELBET_LIVE_PROXY_TIMEOUT_MS', 2_000, 500, 10_000);
+  envInt('MELBET_LIVE_PROXY_TIMEOUT_MS', 8_000, 500, 20_000);
+/** The live left menu can take ~5 s through the proxy. */
 const liveDiscoveryBudgetMs = (): number =>
-  envInt('MELBET_LIVE_DISCOVERY_BUDGET_MS', 4_000, 500, 15_000);
+  envInt('MELBET_LIVE_DISCOVERY_BUDGET_MS', 12_000, 500, 30_000);
 const liveCycleBudgetMs = (): number =>
-  envInt('MELBET_LIVE_CYCLE_BUDGET_MS', 7_000, 1_000, 30_000);
+  envInt('MELBET_LIVE_CYCLE_BUDGET_MS', 25_000, 1_000, 60_000);
 const lineDirectTimeoutMs = (): number =>
   envInt('MELBET_DIRECT_TIMEOUT_MS', 32_000, 15_000, 120_000);
 const lineProxyTimeoutMs = (): number =>
-  envInt('MELBET_PROXY_TIMEOUT_MS', 6_000, 1_500, 30_000);
+  envInt('MELBET_PROXY_TIMEOUT_MS', 8_000, 1_500, 30_000);
 const proxyFailureLimit = (): number =>
-  envInt('MELBET_PROXY_FAILURE_LIMIT', 2, 1, 10);
+  envInt('MELBET_PROXY_FAILURE_LIMIT', 5, 1, 10);
 /** Two minutes: a dead tunnel is skipped, but a recovered one is retried soon. */
 const proxyCooldownMs = (): number =>
   envInt('MELBET_PROXY_COOLDOWN_MS', 120_000, 30_000, 600_000);

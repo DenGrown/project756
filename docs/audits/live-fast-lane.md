@@ -194,23 +194,37 @@ errors.
 Melbet live went stale while its prematch line kept working. The worker log
 showed repeated `melbet live: read failed: The operation was aborted`; direct
 requests to `melbet.com` took about 20 seconds (or timed out on connect), while
-the live budget is 4 seconds and the whole cycle budget is 7 seconds. The
-configured proxy route also timed out, so every cycle exhausted its budget
-without a snapshot.
+the original live budget was 4 seconds and the whole cycle budget was 7 seconds.
+The configured proxy route also timed out at the original 2 second live probe,
+so every cycle exhausted its budget without a snapshot.
 
 The adapter now uses the reachable `melbet.org` cyber-API mirror by default and
 accepts a `MELBET_API_BASE` override. Event links still use the `.ru`
-storefront. After restarting the Melbet worker:
+storefront. Live polling was slowed to 10 seconds, the proxy probe was raised
+to 8 seconds (the proxy needs ~4-5 seconds to connect on this network), and
+failed JSON live cycles back off to 30 s / 60 s instead of retrying every
+second. Discovery is cached for two minutes.
+
+After restarting the Melbet worker:
 
 | Melbet measurement | Before | After |
 |---|---:|---:|
 | API host | `.com` unreachable/slow | `.org` |
-| Live left-menu | ~20 s / timeout | **~0.2-0.5 s** |
-| Prematch line | ~41 s | **~1.6 s** |
-| Live snapshot count | 0, stale | **32-34, fresh every ~1 s** |
+| Live snapshot count | 0, stale | **32-36** |
+| Observed live age | stale for 18 min | **~5 s** |
+| Live refresh | 1 s retry storm | **10 s** |
+| Prematch line | ~41 s | **~1.6-43 s depending on route** |
+
+With a healthy route the live worker produced a fresh snapshot every ~10 s for
+two minutes. Melbet's WAF can still block the current WARP/proxy egress after a
+burst (all `.com`/`.org`/`.info`/`.ru` hosts become unreachable at the network
+level); the worker now backs off instead of hammering, and resumes
+automatically when the route returns. A non-blocked `SOURCE_PROXY_MELBET` or
+`MELBET_API_BASE` mirror is required for uninterrupted Melbet coverage.
 
 BCGame was stale in the same admin screenshot but recovered to a fresh
-snapshot independently; no adapter change was needed for it.
+snapshot independently; betboom, Winline, Zenit, Olimpbet and Stake were also
+restarted after the network drop and returned to fresh snapshots.
 
 ## Verification
 
@@ -231,6 +245,9 @@ snapshot independently; no adapter change was needed for it.
 - New live tickets not yet present in the full template are skipped by the
   fast lane until the next full pass (currently <=500 ms).
 - Browser-only prematch sources (Winline, Stake prematch) remain source-bound.
+- Melbet live can be blocked by its WAF when the WARP/proxy egress is flagged;
+  this is a network route limit, not a parser failure. The worker backs off and
+  resumes when the route returns, but continuous coverage needs a clean proxy.
 - Delta rows intentionally do not re-send per-leg `observedAt`; the quote age
   therefore means "age of the last content change", while `seenAt`/`streamClock`
   drives "checked N seconds ago". This is the distinction the UI needs to avoid

@@ -129,12 +129,15 @@ export default function PinnedTable({
   onOpen,
   usdRub = null,
   venueUrl,
+  checkedAt = null,
 }: {
   opp: ArbitrageOpportunity;
   onOpen: (id: string) => void;
   usdRub?: number | null;
   /** Fallback venue page when a leg has no direct event link. */
   venueUrl?: (id: string) => string | null;
+  /** Last successful scoped check; keeps the visible clock moving on unchanged quotes. */
+  checkedAt?: string | null;
 }) {
   const [drafts, setDrafts] = useState<Record<string, Partial<ValueRow>>>({});
   const frozenRef = useRef<Record<string, ValueRow> | null>(null);
@@ -277,8 +280,8 @@ export default function PinnedTable({
           </div>
           <div>
             <div className="pv-live-value"><span className="pv-dot" />{priceOf(leg)}<span className="pv-lock">⌑</span></div>
-            <div className="pv-sub" title={`обновлено ${formatLocalDateTime(leg.observedAt)}`}>
-              обновлено {formatLocalClock(leg.observedAt)}
+            <div className="pv-sub" title={`Проверено: ${formatLocalDateTime(checkedAt ?? leg.observedAt)}; котировка: ${formatLocalDateTime(leg.observedAt)}`}>
+              проверено {formatLocalClock(checkedAt ?? leg.observedAt)}
             </div>
           </div>
           <div className="pv-calc-field">

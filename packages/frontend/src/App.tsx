@@ -1229,7 +1229,19 @@ export default function App({ user, onLogout }: AppProps) {
                   </div>
                   {[...pinned.entries()].map(([id, saved]) => {
                     const live = opportunities.find((opportunity) => opportunity.id === id) ?? null;
-                    const shown = live ?? saved.opp;
+                    /*
+                     * The scoped pinned poll and the public feed can carry the
+                     * same row at different times. Always show the fresher
+                     * snapshot; otherwise an unchanged delta row (which omits
+                     * timestamps) can mask the pinned detail's newer quote.
+                     */
+                    const liveAt = live ? Date.parse(live.lastSeenAt ?? live.updatedAt) : Number.NaN;
+                    const savedAt = Date.parse(saved.opp.lastSeenAt ?? saved.opp.updatedAt);
+                    const shown = live && (
+                      !Number.isFinite(savedAt)
+                      || !Number.isFinite(liveAt)
+                      || liveAt >= savedAt
+                    ) ? live : saved.opp;
                     return (
                       <div className="pinned-vilki-item" key={id}>
                         <div className="cards-grid is-list">
@@ -1253,6 +1265,7 @@ export default function App({ user, onLogout }: AppProps) {
                           onOpen={openDetail}
                           usdRub={rate?.rate ?? null}
                           venueUrl={venueUrl}
+                          checkedAt={pinnedCheckedAt.get(id)}
                         />
                       </div>
                     );

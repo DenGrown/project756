@@ -58,6 +58,9 @@ contracts, or the durable SQLite fallback.
   rows, applies only upserts/removes, and uses a frame-level `streamClock` for
   "checked N seconds ago".
 - `ArbRow` is memoized; only rows with changed content receive new props.
+- The pinned table shows the per-pin successful-check clock (`проверено`), not
+  the last content-change time, so a live pin visibly ticks even while its
+  price is unchanged. The quote time remains available in the tooltip.
 - Backpressure forces a fresh snapshot instead of dropping a delta.
 
 ## Measurements

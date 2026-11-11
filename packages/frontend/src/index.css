@@ -4362,15 +4362,15 @@ a.arb-venue-link:hover .arb-venue-badge { filter: brightness(1.1); }
   place-items: center;
   flex: 0 0 auto;
   width: auto;
-  min-width: 82px;
-  height: 24px;
-  margin-left: 6px;
-  padding: 0 8px;
+  min-width: 92px;
+  height: 27px;
+  margin-left: 4px;
+  padding: 0 10px;
   border: 1px solid #4a4668;
   border-radius: 6px;
   background: #221f36;
   color: #b7b2ff;
-  font: 800 9px/1 var(--sans);
+  font: 800 10px/1 var(--sans);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -4538,8 +4538,24 @@ a.arb-venue-link:hover .arb-venue-badge { filter: brightness(1.1); }
 .pv-table-row { min-height:45px; padding:6px 10px; border-bottom:1px solid var(--line-soft); }
 .pv-table-row:last-of-type { border-bottom:0; }
 .pv-outcome { display:flex; gap:4px; align-items:center; font-size:10px; font-weight:700; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.pv-copy { color:var(--text-faint); font-size:9px; white-space:nowrap; }
-.pv-bookmaker { display:flex; align-items:center; gap:4px; min-width:0; }
+/* Real control: the old decorative copy glyph did nothing. */
+.pv-copy-link {
+  flex:0 0 auto;
+  padding:1px 5px;
+  border:1px solid #3a315b;
+  border-radius:4px;
+  background:transparent;
+  color:var(--text-dim);
+  font:700 8px var(--sans);
+  line-height:1.5;
+  white-space:nowrap;
+  cursor:pointer;
+}
+.pv-copy-link:hover { border-color:var(--accent); color:var(--text); }
+.pv-copy-link.is-copied { border-color:var(--green-dim); color:var(--green); }
+.pv-copy-link[disabled] { opacity:.45; cursor:default; }
+.pv-copy-link[disabled]:hover { border-color:#3a315b; color:var(--text-dim); }
+.pv-bookmaker { display:flex; align-items:center; flex-wrap:wrap; gap:4px; min-width:0; }
 .pv-bookmaker-link {
   display:inline-flex;
   align-items:center;
@@ -4603,6 +4619,10 @@ a.arb-venue-link:hover .arb-venue-badge { filter: brightness(1.1); }
   color: #5b6575;
 }
 :root[data-theme='light'] .pv-recalc.is-out-of-feed .pv-recalc-text small { color: #6f7886; }
+:root[data-theme='light'] .pv-copy-link { border-color: var(--line); color: var(--text-dim); }
+:root[data-theme='light'] .pv-copy-link:hover { border-color: var(--accent); color: var(--text); }
+:root[data-theme='light'] .pv-copy-link.is-copied { border-color: var(--green); color: var(--green); }
+:root[data-theme='light'] .pv-copy-link[disabled]:hover { border-color: var(--line); color: var(--text-dim); }
 :root[data-theme='light'] .arb-recalc { color: #8a6414; }
 :root[data-theme='light'] .arb-recalc-dot { background: #b8861b; }
 :root[data-theme='light'] .arb-card.is-not-current .arb-price,

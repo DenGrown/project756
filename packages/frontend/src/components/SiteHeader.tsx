@@ -34,7 +34,7 @@ function ago(iso: string | null): string {
 }
 
 const NAV: Array<{ key: Tab; label: string }> = [
-  { key: 'prematch', label: 'ПРЕМАТЧ' },
+  { key: 'prematch', label: 'ПРЕМАТЧИ' },
   { key: 'live', label: 'ЛАЙВ' },
   { key: 'events', label: 'СОБЫТИЯ' },
   { key: 'matching', label: 'СОПОСТАВЛЕНИЯ' },
@@ -197,8 +197,12 @@ export default function SiteHeader({
             aria-current={tab === item.key ? 'page' : undefined}
           >
             {item.label}
-            {item.key === 'prematch' && arbCount > 0 && <span className="tab-count">{arbCount}</span>}
-            {item.key === 'live' && liveCount > 0 && <span className="tab-count">{liveCount}</span>}
+            {item.key === 'prematch' && arbCount > 0 && (
+              <span className="tab-count" title="Вилок по текущим фильтрам и поиску">{arbCount}</span>
+            )}
+            {item.key === 'live' && liveCount > 0 && (
+              <span className="tab-count" title="Лайв-вилок по текущим фильтрам и поиску">{liveCount}</span>
+            )}
           </button>
         ))}
         <span className="header-spacer" />

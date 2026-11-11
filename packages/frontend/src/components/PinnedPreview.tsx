@@ -3,6 +3,7 @@ import type { ArbitrageLeg, ArbitrageOpportunity } from '../api';
 import { venueLabel, venueEventUrl } from '../venueMeta';
 import { formatLocalClock, formatLocalDateTime } from '../time';
 import { outcomeDisplayLabel } from './outcomeLabels';
+import CopyLinkButton from './CopyLinkButton';
 import ArbRow from './ArbRow';
 
 interface Props {
@@ -92,17 +93,14 @@ export default function PinnedPreview({ opp, onOpen }: Props) {
                 </span>
                 <b>{venueLabel(leg.sourceId)}</b>
               </span>
-              <span className="pv-external" aria-hidden>↗</span>
             </>
           );
           return (
           <div className="pv-table-row" key={leg.outcomeId}>
             <div className="pv-outcome">
               {outcomeDisplayLabel(leg.outcomeLabel)} · {opp.marketType === 'map_winner' ? `Карта ${opp.line ?? '—'}` : 'Матч'}
-              <span className="pv-copy">⧉</span>
             </div>
             <div className="pv-bookmaker">
-              <span className="pv-copy">⧉ ⇄</span>
               {href ? (
                 <a
                   className="pv-bookmaker-link"
@@ -115,10 +113,11 @@ export default function PinnedPreview({ opp, onOpen }: Props) {
                   {bookmaker}
                 </a>
               ) : bookmaker}
+              <CopyLinkButton href={href} venue={venueLabel(leg.sourceId)} />
               <span className="pv-plus">+</span>
             </div>
             <div>
-              <div className="pv-live-value"><span className="pv-dot" />{priceOf(leg)}<span className="pv-lock">⌑</span></div>
+              <div className="pv-live-value"><span className="pv-dot" />{priceOf(leg)}</div>
               <div className="pv-sub" title={`обновлено ${formatLocalDateTime(leg.observedAt)}`}>
                 обновлено {formatLocalClock(leg.observedAt)}
               </div>

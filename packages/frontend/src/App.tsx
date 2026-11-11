@@ -1016,9 +1016,18 @@ export default function App({ user, onLogout }: AppProps) {
   );
 
   const totals = useMemo(() => ({ total: filtered.length }), [filtered]);
-  const arbCount = useMemo(
-    () => prematchOpportunities.filter((o) => (o.netRoiPercent ?? o.grossRoiPercent) > 0).length,
-    [prematchOpportunities],
+  /*
+   * Header badges show how many rows are actually visible under the operator's
+   * filters, not the size of the raw feed. Both tabs are counted separately and
+   * before pinned rows are split off, so pinning a row never changes the number.
+   */
+  const prematchFilteredCount = useMemo(
+    () => prematchOpportunities.filter((o) => matchesFilters(o, filters, query, hidden)).length,
+    [prematchOpportunities, filters, query, hidden],
+  );
+  const liveFilteredCount = useMemo(
+    () => liveOpportunities.filter((o) => matchesFilters(o, filters, query, hidden)).length,
+    [liveOpportunities, filters, query, hidden],
   );
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
@@ -1086,8 +1095,8 @@ export default function App({ user, onLogout }: AppProps) {
         onNavigate={setTab}
         streaming={streaming}
         lastRun={lastRun}
-        arbCount={arbCount}
-        liveCount={liveOpportunities.length}
+        arbCount={prematchFilteredCount}
+        liveCount={liveFilteredCount}
         usdRub={rate?.rate ?? null}
         rateInfo={rate}
         displayCurrency={displayCurrency}
@@ -1142,7 +1151,7 @@ export default function App({ user, onLogout }: AppProps) {
           {(tab === 'prematch' || tab === 'live') && <CollapsePanel
             key={`combinations-${tab}`}
             className="opportunities-panel"
-            title={tab === 'live' ? 'Лайв' : 'Прематч'}
+            title={tab === 'live' ? 'Лайв' : 'Прематчи'}
             hint={tab === 'live'
               ? `${liveOpportunities.length} комбинаций${liveFreshness !== null ? ` · свежесть ${Math.round(liveFreshness)} с` : ''}`
               : `${totals.total} по фильтрам`}

@@ -15,7 +15,7 @@ interface Props {
 }
 
 const NAV = [
-  { key: 'prematch', label: 'Прематч' },
+  { key: 'prematch', label: 'Прематчи' },
   { key: 'live', label: 'Лайв' },
   { key: 'events', label: 'События' },
   { key: 'matching', label: 'Сопоставления' },

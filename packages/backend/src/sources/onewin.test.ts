@@ -148,6 +148,50 @@ describe('1win event -> quotes', () => {
     expect(quotes[0]!.metadata?.outcomes).toEqual(['home', 'away']);
   });
 
+  it('can emit exact Map N. Winner groups when explicitly requested', () => {
+    const quotes = oneWinQuotes(
+      esportsMatch({ startAt: 1793000000 }),
+      { oddsGroups: [esportsMap2Winner, esportsWinner] },
+      'esports',
+      now,
+      { live: true, includeMaps: true },
+    );
+    const map = quotes.find((quote) => quote.rawMarketTitle === 'Map 2. Winner');
+    expect(map).toBeDefined();
+    expect(quotes.some((quote) => quote.rawMarketTitle === 'Winner')).toBe(true);
+    const normalized = normalizeQuote(map!, { observedAt: now });
+    expect(normalized.marketType).toBe('map_winner');
+    expect(normalized.line).toBe(2);
+  });
+
+  it('does not let an enabled map group become a full-match match_winner', () => {
+    const quotes = oneWinQuotes(
+      esportsMatch({ startAt: 1793000000 }),
+      { oddsGroups: [esportsMap2Winner] },
+      'esports',
+      now,
+      { live: true, includeMaps: true },
+    );
+    expect(quotes).toHaveLength(2);
+    for (const quote of quotes) {
+      const normalized = normalizeQuote(quote, { observedAt: now });
+      expect(normalized.marketType).toBe('map_winner');
+      expect(normalized.line).toBe(2);
+    }
+  });
+
+  it('keeps the default full-match-only behavior', () => {
+    const quotes = oneWinQuotes(
+      esportsMatch({ startAt: 1793000000 }),
+      { oddsGroups: [esportsMap2Winner, esportsWinner] },
+      'esports',
+      now,
+      { live: true },
+    );
+    expect(quotes).toHaveLength(2);
+    expect(quotes.every((quote) => quote.rawMarketTitle === 'Winner')).toBe(true);
+  });
+
   it('drops a match that already started', () => {
     const past = match({ startAt: 1793000000 });
     expect(oneWinQuotes(past, { oddsGroups: groups }, 'soccer', now)).toEqual([]);
@@ -281,6 +325,86 @@ describe('1win event -> quotes', () => {
       now,
     });
     expect(result.opportunities).toEqual([]);
+  });
+
+  it('pairs a 1win Map N. Winner only with the same map', () => {
+    const eventId = 'evt-nordic-valor-boyband-map';
+    const start = new Date(1793000000 * 1000).toISOString();
+    const event: CanonicalEvent = {
+      id: eventId,
+      sport: 'esports',
+      participants: ['nordic valor', 'boyband'],
+      titles: ['Nordic Valor vs Boyband'],
+      startTime: start,
+      league: 'CS2',
+      externalRefs: [],
+      confidence: 0.97,
+      matchReason: 'Positive regression fixture for 1win Map N. Winner support.',
+      reviewStatus: 'auto',
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    };
+
+    const oneWinRaw = oneWinQuotes(
+      esportsMatch({ startAt: 1793000000 }),
+      { oddsGroups: [esportsMap2Winner] },
+      'esports',
+      now,
+      { live: true, includeMaps: true },
+    );
+    const oneWin = oneWinRaw.map((raw) => {
+      const quote = normalizeQuote(raw, { observedAt: now });
+      quote.canonicalEventId = eventId;
+      return quote;
+    });
+    expect(oneWin).toHaveLength(2);
+    expect(oneWin.every((quote) => quote.marketType === 'map_winner')).toBe(true);
+    expect(oneWin.every((quote) => quote.line === 2)).toBe(true);
+
+    const polymarketRaw: RawQuote = {
+      sourceId: 'polymarket',
+      externalEventId: 'pm-nordic-map2',
+      externalMarketId: 'pm-nordic-map2:map2',
+      externalOutcomeId: 'pm-nordic-map2:map2:away',
+      rawEventTitle: 'Nordic Valor vs Boyband',
+      rawMarketTitle: 'Map 2 Winner',
+      rawOutcomeLabel: 'away',
+      rawValue: 0.55,
+      oddsType: 'contract_price',
+      side: 'yes',
+      currency: 'USD',
+      liquidity: 1_000,
+      marketStatus: 'open',
+      priceSide: 'ask',
+      metadata: {
+        sport: 'esports',
+        startTime: start,
+        outcomes: ['home', 'away'],
+        payout: 1,
+        volumeUsd: 50_000,
+        isLive: true,
+        competitorName: 'boyband',
+        mapMarket: true,
+        mapNumber: 2,
+        displayedLiquidityUsd: 100_000,
+      },
+    };
+    const polymarket = normalizeQuote(polymarketRaw, { observedAt: now });
+    polymarket.canonicalEventId = eventId;
+
+    const result = runEngine({
+      quotes: [...oneWin, polymarket],
+      events: [event],
+      reachableSources: new Set(['1win', 'polymarket']),
+      now,
+    });
+    const map2 = result.opportunities.filter(
+      (opportunity) => opportunity.marketType === 'map_winner' && opportunity.line === 2,
+    );
+    expect(map2.length).toBeGreaterThan(0);
+    expect(map2.every((opportunity) =>
+      opportunity.legs.some((leg) => leg.sourceId === '1win'),
+    )).toBe(true);
   });
 
   it('does not treat a LIVE match as prematch by default', () => {

@@ -110,6 +110,12 @@ export interface OneWinQuoteOptions {
    * esports Winner selector so it can never fall back to `Map N. Winner`.
    */
   groupSelector?: (groups: readonly OneWinGroup[], sport: string) => OneWinGroup | null;
+  /**
+   * Emit the exact esports `Map N. Winner` groups as map_winner quotes in
+   * addition to the full-match Winner. The normalizer assigns line N, so the
+   * map cannot be paired with a full-match market.
+   */
+  includeMaps?: boolean;
 }
 
 export interface PushedOddsFrame {
@@ -171,6 +177,24 @@ export function oneWinGroupForSport(
   return winner ?? fullTime ?? null;
 }
 
+/** Exact per-map esports Winner groups, sorted by map number. */
+export function oneWinMapGroups(
+  groups: readonly OneWinGroup[],
+): Array<{ group: OneWinGroup; line: number }> {
+  const out: Array<{ group: OneWinGroup; line: number }> = [];
+  const seen = new Set<number>();
+  for (const group of groups) {
+    if (group.isBase === false || (group.oddsList?.length ?? 0) === 0) continue;
+    const match = /\bmap\s*(\d+)\b.*winner/i.exec(group.name ?? '');
+    if (!match) continue;
+    const line = Number(match[1]);
+    if (!Number.isInteger(line) || line <= 0 || seen.has(line)) continue;
+    seen.add(line);
+    out.push({ group, line });
+  }
+  return out.sort((left, right) => left.line - right.line);
+}
+
 /** One match + its pushed base odds -> role-tagged match-winner quotes. */
 export function oneWinQuotes(
   match: OneWinMatch,
@@ -189,81 +213,99 @@ export function oneWinQuotes(
   }
   const startAt = match.startAt;
 
-  const group = (opts.groupSelector ?? oneWinGroupForSport)(
+  const baseGroup = (opts.groupSelector ?? oneWinGroupForSport)(
     data.oddsGroups ?? [],
     sport,
   );
-  if (!group) return [];
-
-  const best = new Map<'home' | 'draw' | 'away', OneWinOdd>();
-  for (const odd of group.oddsList ?? []) {
-    if (odd.status !== undefined && odd.status !== 1) continue;
-    const role = roleOf(odd.outcome);
-    if (!role) continue;
-    const price = Number(odd.cf);
-    if (!Number.isFinite(price) || price <= 1) continue;
-    const current = best.get(role);
-    if (!current || price > Number(current.cf)) best.set(role, odd);
+  const groups: Array<{ group: OneWinGroup; line: number | null; suffix: string }> = [];
+  if (baseGroup) groups.push({ group: baseGroup, line: null, suffix: '1x2' });
+  /*
+   * 1win also publishes exact per-map `Map N. Winner` groups. They are a
+   * different market from the full-match Winner, but the normalizer can label
+   * them correctly as map_winner with line N. Emit only when explicitly asked
+   * so the legacy full-match-only callers and tests stay unchanged.
+   */
+  if (opts.includeMaps && sport === 'esports') {
+    for (const entry of oneWinMapGroups(data.oddsGroups ?? [])) {
+      groups.push({ group: entry.group, line: entry.line, suffix: `map-${entry.line}` });
+    }
   }
-
-  const home = best.get('home');
-  const away = best.get('away');
-  if (!home || !away) return [];
-  const draw = best.get('draw');
-  const declared: Array<'home' | 'draw' | 'away'> = draw
-    ? ['home', 'draw', 'away']
-    : ['home', 'away'];
+  if (groups.length === 0) return [];
 
   const externalEventId = `1win_${match.id}`;
-  const externalMarketId = `${externalEventId}:1x2`;
   const eventUrl = match.slug
     ? `https://1win.com/betting/match/sport/${match.slug}-${match.id}`
     : PAGE;
   const canonical = canonicalSport(sport) ?? sport;
+  const quotes: RawQuote[] = [];
 
-  return declared.map((role) => {
-    const odd = role === 'home' ? home : role === 'draw' ? draw! : away;
-    return {
-      sourceId: '1win',
-      externalEventId,
-      externalMarketId,
-      externalOutcomeId: `${externalMarketId}:${role}`,
-      rawEventTitle: `${match.homeTeam!.name} - ${match.awayTeam!.name}`,
-      rawMarketTitle: group.name ?? 'Match Winner',
-      rawOutcomeLabel: role === 'home' ? 'Home' : role === 'draw' ? 'Draw' : 'Away',
-      rawValue: Number(odd.cf),
-      oddsType: 'decimal',
-      side: role === 'away' ? 'no' : 'yes',
-      currency: 'RUB',
-      commissionRate: 0,
-      priceSide: 'ask',
-      marketStatus: 'open',
-      eventUrl,
-      ...(odd.observedAt ? { sourceUpdatedAt: odd.observedAt } : {}),
-      metadata: {
-        sport: canonical,
-        league: match.tournament?.slug ?? null,
-        startTime: new Date(startAt * 1000).toISOString(),
-        outcomes: declared,
-        competitorName:
-          role === 'draw'
-            ? null
-            : role === 'home'
-              ? match.homeTeam!.name
-              : match.awayTeam!.name,
-        oneWinMatchId: String(match.id),
-        oneWinGroup: group.name ?? null,
-        esportsGame: sport === 'esports' ? (match.sport?.slug ?? null) : null,
-        ...(opts.live ? { isLive: true } : {}),
-        linkParts: {
-          matchSlug: match.slug ?? null,
-          eventId: match.id,
-          sportSlug: match.sport?.slug ?? null,
+  for (const { group, line, suffix } of groups) {
+    const best = new Map<'home' | 'draw' | 'away', OneWinOdd>();
+    for (const odd of group.oddsList ?? []) {
+      if (odd.status !== undefined && odd.status !== 1) continue;
+      const role = roleOf(odd.outcome);
+      if (!role) continue;
+      const price = Number(odd.cf);
+      if (!Number.isFinite(price) || price <= 1) continue;
+      const current = best.get(role);
+      if (!current || price > Number(current.cf)) best.set(role, odd);
+    }
+
+    const home = best.get('home');
+    const away = best.get('away');
+    if (!home || !away) continue;
+    const draw = best.get('draw');
+    const declared: Array<'home' | 'draw' | 'away'> = draw
+      ? ['home', 'draw', 'away']
+      : ['home', 'away'];
+    const externalMarketId = `${externalEventId}:${suffix}`;
+
+    for (const role of declared) {
+      const odd = role === 'home' ? home : role === 'draw' ? draw! : away;
+      quotes.push({
+        sourceId: '1win',
+        externalEventId,
+        externalMarketId,
+        externalOutcomeId: `${externalMarketId}:${role}`,
+        rawEventTitle: `${match.homeTeam!.name} - ${match.awayTeam!.name}`,
+        rawMarketTitle: group.name ?? (line === null ? 'Match Winner' : `Map ${line}. Winner`),
+        rawOutcomeLabel: role === 'home' ? 'Home' : role === 'draw' ? 'Draw' : 'Away',
+        rawValue: Number(odd.cf),
+        oddsType: 'decimal',
+        side: role === 'away' ? 'no' : 'yes',
+        currency: 'RUB',
+        commissionRate: 0,
+        priceSide: 'ask',
+        marketStatus: 'open',
+        eventUrl,
+        ...(odd.observedAt ? { sourceUpdatedAt: odd.observedAt } : {}),
+        metadata: {
+          sport: canonical,
+          league: match.tournament?.slug ?? null,
+          startTime: new Date(startAt * 1000).toISOString(),
+          outcomes: declared,
+          competitorName:
+            role === 'draw'
+              ? null
+              : role === 'home'
+                ? match.homeTeam!.name
+                : match.awayTeam!.name,
+          oneWinMatchId: String(match.id),
+          oneWinGroup: group.name ?? null,
+          esportsGame: sport === 'esports' ? (match.sport?.slug ?? null) : null,
+          ...(opts.live ? { isLive: true } : {}),
+          linkParts: {
+            matchSlug: match.slug ?? null,
+            eventId: match.id,
+            sportSlug: match.sport?.slug ?? null,
+          },
+          scraped: true,
         },
-        scraped: true,
-      },
-    } satisfies RawQuote;
-  });
+      } satisfies RawQuote);
+    }
+  }
+
+  return quotes;
 }
 
 function errorMessage(error: unknown): string {
@@ -474,7 +516,9 @@ export class OneWinAdapter implements SourceAdapter {
     for (const [id, data] of pushed) {
       const entry = matches.get(id);
       if (!entry) continue;
-      for (const quote of oneWinQuotes(entry.match, data, entry.sport, now)) {
+      for (const quote of oneWinQuotes(entry.match, data, entry.sport, now, {
+        includeMaps: entry.sport === 'esports',
+      })) {
         if (seen.has(quote.externalOutcomeId)) continue;
         seen.add(quote.externalOutcomeId);
         quotes.push(quote);

@@ -129,6 +129,38 @@ A temporary pin was polled every ~400 ms:
 - leg ages 0.03-0.35 s;
 - pin removed after the check.
 
+### 1win per-map coverage
+
+The live feed was healthy, but the adapter deliberately emitted only the
+full-match `Winner` group for esports. Per-map groups were present on the wire
+(`Map 1. Winner`, `Map 2. Winner`) yet never reached the engine. The market
+classifier also required `Map N Winner` without punctuation, so a title such as
+`Map 2. Winner` would have fallen through to the generic full-match Winner
+branch.
+
+The adapter now emits exact esports map groups when requested (prematch, live
+push and stateful-live paths). The classifier accepts `Map N. Winner` and
+`Map N: Winner`, assigns line N, and keeps map and full-match markets in
+separate engine groups. Regression tests cover both the quote build and a
+positive 1win + Polymarket map pairing; a negative test still proves that a
+map group can never become a full-match leg.
+
+Measured on the running backend after restarting the 1win worker:
+
+| 1win snapshot | Before | After |
+|---|---:|---:|
+| Prematch full-match quotes | 34 | 34 |
+| Prematch map quotes | **0** | **84** |
+| Live full-match quotes | 8 | 8 |
+| Total quotes | 42 | **128** |
+| Canonical events with map quotes | 0 | **17** |
+
+Twelve of those 17 map events also have Polymarket map quotes. The screenshot
+case is now present in the source: `potn9ki - Power Rangers`, `Map 1. Winner`,
+home **2.84** / away **1.37**. The 29-minute-old row no longer exists because
+the Polymarket map leg is currently absent; it was not a reason to suppress
+1win's real map quote.
+
 ## Verification
 
 - `npm test --workspace backend`: **787 passed** (65 files).

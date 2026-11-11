@@ -179,6 +179,8 @@ describe('name and market normalization', () => {
     // A per-map winner is its own family and carries its map number, so map 4
     // can never be compared with map 1 or with the match winner.
     expect(classifyMarket('Map 4 Winner')).toEqual({ marketType: 'map_winner', line: 4 });
+    expect(classifyMarket('Map 2. Winner')).toEqual({ marketType: 'map_winner', line: 2 });
+    expect(classifyMarket('Map 3: Winner')).toEqual({ marketType: 'map_winner', line: 3 });
     expect(classifyMarket('Game 1 Winner')).toEqual({ marketType: 'map_winner', line: 1 });
     expect(classifyMarket('Total goals over/under 2.5')).toEqual({
       marketType: 'total_points',

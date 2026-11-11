@@ -435,7 +435,7 @@ export function classifyMarket(title: string): {
    * winner branch below: "Map 4 Winner" would otherwise classify as a plain
    * match winner, and map 4 would be free to pair with map 1.
    */
-  const mapWinner = /\b(?:map|game)\s*(\d+)\s*winner\b/.exec(t);
+  const mapWinner = /\b(?:map|game)\s*(\d+)\s*[.:]?\s*winner\b/.exec(t);
   if (mapWinner) return { marketType: 'map_winner', line: Number(mapWinner[1]) };
 
   if (/\b(?:12|winner incl|draw no bet)\b/.test(t)) {

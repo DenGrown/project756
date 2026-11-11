@@ -496,6 +496,7 @@ async function runOneWinLive(): Promise<void> {
           for (const match of matches) {
             quotes.push(...oneWinStateQuotes(statefulState, match, 'esports', capturedAt, {
               live: true,
+              includeMaps: true,
               maxCarryAgeMs: config.freshness.maxLiveQuoteAgeMs,
             }));
           }
@@ -509,7 +510,10 @@ async function runOneWinLive(): Promise<void> {
         for (const [id, data] of pushed) {
           const match = byId.get(id);
           if (!match) continue;
-          quotes.push(...oneWinQuotes(match, data, 'esports', new Date(), { live: true }));
+          quotes.push(...oneWinQuotes(match, data, 'esports', new Date(), {
+            live: true,
+            includeMaps: true,
+          }));
         }
       }
       if (quotes.length === 0) {

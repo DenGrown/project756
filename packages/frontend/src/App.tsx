@@ -27,6 +27,7 @@ import PinnedTable from './components/PinnedTable';
 import OnboardingTour, { isTourCompleted } from './components/OnboardingTour';
 import type { Filters, PairType } from './components/FiltersPanel';
 import { venueLabel } from './venueMeta';
+import { getStreamSeenAt, setStreamSeenAt } from './streamClock';
 import { parseResultsView, RESULTS_VIEW_STORAGE_KEY, type ResultsView } from './resultsView';
 
 type SortKey = 'roi' | 'freshness' | 'confidence';
@@ -551,6 +552,7 @@ export default function App({ user, onLogout }: AppProps) {
   const [reviewing, setReviewing] = useState<string | null>(null);
 
   const polyRun = useRef<string | null>(null);
+  const lastRunRef = useRef<ProcessingRunStats | null>(null);
   /** Diagnostics should not refetch half a megabyte of quotes every second. */
   const polyRefreshedAt = useRef(0);
   const tabRef = useRef<Tab>('prematch');
@@ -716,11 +718,28 @@ export default function App({ user, onLogout }: AppProps) {
   useEffect(() => {
     setStreaming(true);
     const unsubscribe = subscribeToStream((payload) => {
-      setOpportunities(payload.opportunities);
-      setSources(payload.sources);
-      setLastRun(payload.lastRun);
+      setStreamSeenAt(payload.seenAt);
+      if (payload.type === 'snapshot') {
+        setOpportunities(payload.opportunities);
+        setSources(payload.sources);
+        lastRunRef.current = payload.lastRun;
+        setLastRun(payload.lastRun);
+      } else {
+        setOpportunities((current) => {
+          if (payload.upserts.length === 0 && payload.removes.length === 0) return current;
+          const rows = new Map(current.map((row) => [row.id, row]));
+          for (const id of payload.removes) rows.delete(id);
+          for (const row of payload.upserts) rows.set(row.id, row);
+          return [...rows.values()];
+        });
+        if (payload.sources !== undefined) setSources(payload.sources);
+        if ('lastRun' in payload) {
+          lastRunRef.current = payload.lastRun ?? null;
+          setLastRun(payload.lastRun ?? null);
+        }
+      }
       setStreaming(false);
-      const runId = payload.lastRun?.finishedAt ?? null;
+      const runId = lastRunRef.current?.finishedAt ?? null;
       /*
        * The Polymarket diagnostics table is not part of the scanner. Refetching
        * its 500-row page on every one-second engine cycle kept the browser and
@@ -781,7 +800,7 @@ export default function App({ user, onLogout }: AppProps) {
     () => opportunities.filter((o) => {
       if (o.isLive !== true) return false;
       if (o.freshnessStatus !== 'fresh') return false;
-      const observed = Date.parse(o.lastSeenAt ?? o.updatedAt);
+      const observed = Date.parse(getStreamSeenAt() ?? o.lastSeenAt ?? o.updatedAt);
       if (!Number.isFinite(observed)) return true;
       return (Date.now() - observed) / 1000 <= LIVE_MAX_AGE_SECONDS;
     }),
@@ -911,9 +930,10 @@ export default function App({ user, onLogout }: AppProps) {
 
   /** Newest live price: the smallest price age across live rows, when known. */
   const liveFreshness = useMemo(() => {
+    const now = Date.now();
     const ages = liveOpportunities
-      .map((o) => o.oldestLegAgeSeconds)
-      .filter((v): v is number => v !== null && Number.isFinite(v));
+      .flatMap((o) => o.legs.map((leg) => (now - Date.parse(leg.observedAt)) / 1000))
+      .filter((value) => Number.isFinite(value) && value >= 0);
     return ages.length > 0 ? Math.min(...ages) : null;
   }, [liveOpportunities]);
 

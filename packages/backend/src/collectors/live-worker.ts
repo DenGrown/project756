@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto';
 import type { RawQuote, SourceId } from '../domain/types.js';
 import type { VenueKey } from '../session/venues.js';
 import { SNAPSHOT_SOURCES, acceptLiveSnapshot } from './snapshots.js';
+import { sendSnapshotPush } from './snapshotPush.js';
 import { openLiveSession, type LiveSession } from '../session/browser.js';
 import { VENUE_PROFILES, venueForSource } from '../session/venues.js';
 import { BETBY_ENDPOINTS, fetchBetbyDescriptions, fetchBetbyLiveHttp } from '../session/betby-http.js';
@@ -139,12 +140,16 @@ const wait = async (ms: number): Promise<void> => {
 function persist(quotes: Awaited<ReturnType<typeof captureToQuotes>>): void {
   const scoped = quotes.filter((quote) => sportEnabled(quote.metadata?.sport, config.sports.enabled));
   if (scoped.length === 0) return;
-  const result = acceptLiveSnapshot({
+  const snapshot = {
     sourceId: source,
     batchId: randomUUID(),
     capturedAt: new Date().toISOString(),
     quotes: scoped,
-  });
+  };
+  // Send before the DB write: the hub can evaluate the live change immediately
+  // even while SQLite is locked by the periodic persistence transaction.
+  sendSnapshotPush(snapshot, 'live');
+  const result = acceptLiveSnapshot(snapshot);
   log.info('collector', `${source} live: ${result}`, {
     quotes: scoped.length,
     transport: oneWinLive ? 'native-socket' : olimpLive || polymarketLive || cloudbetLive || melbetLive || zenitLive || fonbetLive

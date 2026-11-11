@@ -30,6 +30,9 @@ async function main(): Promise<void> {
     : null;
 
   const pipeline = new Pipeline();
+  if (supervisor) {
+    supervisor.onSnapshot((snapshot, role) => pipeline.ingestPushedSnapshot(snapshot, role));
+  }
   const app = await buildServer(pipeline, supervisor);
 
   await app.listen({ host: config.server.host, port: config.server.port });
@@ -67,6 +70,7 @@ async function main(): Promise<void> {
   const shutdown = async (signal: string): Promise<void> => {
     log.info('boot', `received ${signal}, shutting down`);
     if (timer) clearInterval(timer);
+    pipeline.stop();
     supervisor?.stopAll();
     stopPolymarketStatusService();
     await app.close();

@@ -703,47 +703,100 @@ export const api = {
     ),
 };
 
-export interface StreamPayload {
+export interface StreamSnapshot {
+  protocol: 1;
+  type: 'snapshot';
+  seq: number;
+  seenAt: string;
   opportunities: ArbitrageOpportunity[];
   sources: SourceHealth[];
   lastRun: ProcessingRunStats | null;
 }
 
-/** Server-sent events subscription with automatic reconnect. */
+export interface StreamDelta {
+  protocol: 1;
+  type: 'delta';
+  seq: number;
+  baseSeq: number;
+  seenAt: string;
+  upserts: ArbitrageOpportunity[];
+  removes: string[];
+  sources?: SourceHealth[];
+  lastRun?: ProcessingRunStats | null;
+}
+
+export type StreamPayload = StreamSnapshot | StreamDelta;
+
+/** Server-sent events subscription with automatic reconnect and sequence sync. */
 export function subscribeToStream(
   onData: (p: StreamPayload) => void,
   bankroll?: number,
 ): () => void {
   let source: EventSource | null = null;
   let retry: ReturnType<typeof setTimeout> | null = null;
+  let lastSeq = 0;
   let closed = false;
   const path = bankroll === undefined
     ? '/api/stream'
     : `/api/stream?${new URLSearchParams({ bankroll: String(bankroll) })}`;
 
+  const reconnect = (delayMs = 1000) => {
+    source?.close();
+    if (closed || retry !== null) return;
+    retry = setTimeout(() => {
+      retry = null;
+      connect();
+    }, delayMs);
+  };
+
   const connect = () => {
     if (closed) return;
+    lastSeq = 0;
     source = new EventSource(path);
 
     const handle = (e: MessageEvent) => {
+      let payload: StreamPayload;
       try {
-        onData(JSON.parse(e.data) as StreamPayload);
+        payload = JSON.parse(e.data) as StreamPayload;
       } catch {
-        /* ignore malformed frames */
+        return;
       }
+      if (payload.type === 'snapshot' || (payload as { type?: string }).type === undefined) {
+        // Legacy `update` frames had no protocol wrapper; upgrade them to a
+        // snapshot so a rolling backend/frontend restart still works.
+        const snapshot = payload.type === 'snapshot'
+          ? payload
+          : {
+            protocol: 1 as const,
+            type: 'snapshot' as const,
+            seq: lastSeq + 1,
+            seenAt: (payload as unknown as StreamSnapshot).seenAt
+              ?? (payload as unknown as { lastRun?: ProcessingRunStats | null }).lastRun?.finishedAt
+              ?? new Date().toISOString(),
+            opportunities: (payload as unknown as StreamSnapshot).opportunities ?? [],
+            sources: (payload as unknown as StreamSnapshot).sources ?? [],
+            lastRun: (payload as unknown as StreamSnapshot).lastRun ?? null,
+          };
+        lastSeq = snapshot.seq;
+        onData(snapshot);
+        return;
+      }
+      if (payload.type !== 'delta') return;
+      if (payload.baseSeq !== lastSeq) {
+        // A dropped frame cannot be repaired locally; get a fresh snapshot.
+        reconnect(250);
+        return;
+      }
+      lastSeq = payload.seq;
+      onData(payload);
     };
 
     source.addEventListener('snapshot', handle as EventListener);
+    source.addEventListener('delta', handle as EventListener);
     source.addEventListener('update', handle as EventListener);
 
     source.onerror = () => {
-      source?.close();
-      if (!closed && retry === null) {
-        retry = setTimeout(() => {
-          retry = null;
-          connect();
-        }, 1000);
-      }
+      reconnect(1000);
     };
   };
 

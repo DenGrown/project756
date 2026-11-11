@@ -1,10 +1,11 @@
-﻿import { Fragment, useEffect, useState } from 'react';
+﻿import { Fragment, memo, useEffect, useState } from 'react';
 import type { ArbitrageOpportunity, DisplayCurrency } from '../api';
 import { convertMoney } from '../money';
 import { sportLabel } from './sportLabels';
 import { SportArt, sportCardStyle } from './SportArt';
 import { esportsGameOf } from './EsportsTiles';
 import { venueBadgeMeta, venueEventUrl } from '../venueMeta';
+import { getStreamSeenAt } from '../streamClock';
 
 export type ArbRowLayout = 'grid' | 'list';
 
@@ -211,7 +212,7 @@ function displayMoney(value: number, currency: string): string {
  * sport/market + countdown, event, profit + ROI, two priced legs with venue
  * badges, then the confirmation strip and row actions.
  */
-export default function ArbRow({
+export function ArbRow({
   opp,
   venueLabel,
   layout = 'grid',
@@ -262,7 +263,7 @@ export default function ArbRow({
    * last time a source happened to change a price. A quiet market still gets a
    * fresh "checked N seconds ago" every cycle, so it does not look abandoned.
    */
-  const checkedAge = ageSeconds(checkedAt ?? opp.lastSeenAt ?? opp.updatedAt, now);
+  const checkedAge = ageSeconds(checkedAt ?? getStreamSeenAt() ?? opp.lastSeenAt ?? opp.updatedAt, now);
   const game = gameLabel(opp);
   // `sport` is the broad category ("esports"); the list glyph should show the
   // actual discipline when the payload carries one (CS2, Dota 2, LoL, Valorant).
@@ -451,3 +452,20 @@ export default function ArbRow({
     </article>
   );
 }
+
+function sameRow(previous: Props, next: Props): boolean {
+  return previous.opp === next.opp
+    && previous.layout === next.layout
+    && previous.displayCurrency === next.displayCurrency
+    && previous.usdRub === next.usdRub
+    && previous.bankroll === next.bankroll
+    && previous.isFavorite === next.isFavorite
+    && previous.isPinned === next.isPinned
+    && previous.noFeed === next.noFeed
+    && previous.checkedAt === next.checkedAt
+    && previous.dataTour === next.dataTour
+    && previous.venueLabel === next.venueLabel
+    && previous.venueUrl === next.venueUrl;
+}
+
+export default memo(ArbRow, sameRow);

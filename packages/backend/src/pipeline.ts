@@ -24,7 +24,8 @@ import { config } from './config.js';
 import { fxMapForBase, getUsdRubRate } from './rates/usdRub.js';
 import { getDb, runMigrations, pruneHistory, pruneArbitrageHistory } from './db/index.js';
 import { DurableAliasRegistry } from './matching/durableAliasRegistry.js';
-import { freshLiveSnapshots, freshSnapshots, liveSnapshotStatus, snapshotStatus, SNAPSHOT_SOURCES } from './collectors/snapshots.js';
+import { acceptPushedSnapshot, freshLiveSnapshots, freshSnapshots, liveSnapshotStatus, snapshotStatus, SNAPSHOT_SOURCES } from './collectors/snapshots.js';
+import type { SourceSnapshot } from './collectors/snapshots.js';
 import { syncCanonicalRegistry } from './status/canonicalRegistry.js';
 import {
   appendShadowJsonl,
@@ -45,6 +46,35 @@ import {
 export { isEventFinished };
 export type { PinnedOpportunitySnapshot };
 
+interface LiveQuoteTemplate {
+  eventId: string;
+  outcomeLabel: string;
+  side: OddsQuote['side'];
+  declaredOutcomes: string[];
+  rawSide: RawQuote['side'];
+  role: string | undefined;
+}
+
+/** Price-independent identity of one live ticket. */
+function liveQuoteKey(raw: RawQuote): string {
+  return [
+    raw.sourceId,
+    raw.externalEventId,
+    raw.externalMarketId,
+    raw.externalOutcomeId,
+  ].join('\u0000');
+}
+
+/** A live row is usable only while every leg is inside the engine's live TTL. */
+function liveRowFresh(row: ArbitrageOpportunity, now: Date): boolean {
+  if (!row.isLive) return false;
+  const maxAge = config.freshness.maxLiveQuoteAgeMs;
+  return row.legs.every((leg) => {
+    const observed = Date.parse(leg.observedAt);
+    return Number.isFinite(observed) && now.getTime() - observed <= maxAge;
+  });
+}
+
 /**
  * The pipeline:
  *   fetch -> normalize -> match events -> group markets -> find arbs
@@ -61,6 +91,8 @@ export interface PipelineState {
   opportunities: ArbitrageOpportunity[];
   lastRun: ProcessingRunStats | null;
   running: boolean;
+  /** Last time the opportunity set was checked/merged. Drives SSE freshness. */
+  seenAt: string | null;
 }
 
 export type PipelineListener = (state: PipelineState) => void;
@@ -74,9 +106,28 @@ export class Pipeline {
     opportunities: [],
     lastRun: null,
     running: false,
+    seenAt: null,
   };
   /** Guards against two overlapping runs corrupting the picture. */
   private inFlight = false;
+  /** A worker push arrived while a run was busy; run exactly once afterwards. */
+  private runRequested = false;
+  private runTimer: NodeJS.Timeout | null = null;
+  private lastRunStartedAt = 0;
+  /**
+   * Canonical mapping learned from the last full matching pass. A live quote is
+   * stable by venue/market/outcome, not by price, so a fast tick can reuse the
+   * full lane's event id and orientation without re-running matchEvents.
+   */
+  private readonly liveTemplate = new Map<string, LiveQuoteTemplate>();
+  private readonly liveStickySeen = new Map<string, number>();
+  private liveFastRows: ArbitrageOpportunity[] = [];
+  private liveFastAt = 0;
+  private liveRunRequested = false;
+  private liveRunTimer: NodeJS.Timeout | null = null;
+  private liveInFlight = false;
+  private lastLiveFastLogAt = 0;
+  private lastFx: Record<string, number> | undefined;
   /** Which unexpired worker batches produced the last successful hub result. */
   private lastHubBatches: string | null = null;
   /** Disk sample throttle; the live view is served from memory. */
@@ -143,7 +194,193 @@ export class Pipeline {
       opportunities: this.state.opportunities,
       lastRun: this.state.lastRun,
       running: this.state.running,
+      seenAt: this.state.seenAt,
     };
+  }
+
+  /**
+   * Receives a collector snapshot over IPC before the durable SQLite commit.
+   * The snapshot is cached for `freshSnapshots()` and schedules a coalesced
+   * pipeline run, so a busy DB cannot delay the visible feed.
+   */
+  ingestPushedSnapshot(snapshot: SourceSnapshot, role: 'prematch' | 'live'): void {
+    const result = acceptPushedSnapshot(role, snapshot);
+    if (result !== 'accepted') return;
+    log.debug('pipeline', 'collector snapshot pushed', {
+      sourceId: snapshot.sourceId,
+      role,
+      quotes: snapshot.quotes.length,
+    });
+    if (role === 'live') {
+      // The full scheduler still refreshes prematch and the canonical template;
+      // live rows get their own event-driven fast pass.
+      this.requestLiveRun();
+    } else {
+      this.requestRun();
+    }
+  }
+
+  /** Coalesced event-driven run trigger used by the collector IPC channel. */
+  requestRun(): void {
+    if (!config.scheduler.enabled) return;
+    this.runRequested = true;
+    if (this.inFlight || this.runTimer) return;
+    const delay = Math.max(0, this.lastRunStartedAt + 100 - Date.now());
+    this.runTimer = setTimeout(() => {
+      this.runTimer = null;
+      if (!this.runRequested) return;
+      this.runRequested = false;
+      void this.run();
+    }, delay);
+    this.runTimer.unref?.();
+  }
+
+  /** Stop a pending push-triggered run; used during graceful shutdown/tests. */
+  stop(): void {
+    if (this.runTimer) {
+      clearTimeout(this.runTimer);
+      this.runTimer = null;
+    }
+    if (this.liveRunTimer) {
+      clearTimeout(this.liveRunTimer);
+      this.liveRunTimer = null;
+    }
+    this.runRequested = false;
+    this.liveRunRequested = false;
+  }
+
+  /** Coalesce live pushes into one fast tick. */
+  private requestLiveRun(): void {
+    this.liveRunRequested = true;
+    if (this.liveRunTimer) return;
+    this.liveRunTimer = setTimeout(() => {
+      this.liveRunTimer = null;
+      if (!this.liveRunRequested) return;
+      this.liveRunRequested = false;
+      this.runLiveFast(new Date());
+    }, 25);
+    this.liveRunTimer.unref?.();
+  }
+
+  /**
+   * Recompute only live opportunities from the latest live snapshots.
+   *
+   * Canonical event ids, outcome labels and home/away orientation are copied
+   * from the last full pipeline pass. New live tickets wait for the next full
+   * pass instead of inventing a different evt-* id from a live-only match.
+   */
+  private runLiveFast(now: Date): void {
+    if (this.liveInFlight || this.liveTemplate.size === 0) return;
+    this.liveInFlight = true;
+    try {
+      const snapshots = freshLiveSnapshots(now)
+        .filter((snapshot) => config.enabledSources.includes(snapshot.sourceId))
+        .sort((a, b) => Date.parse(a.capturedAt) - Date.parse(b.capturedAt));
+      if (snapshots.length === 0) return;
+
+      const knownEvents = new Set(this.state.events.map((event) => event.id));
+      const byTicket = new Map<string, OddsQuote>();
+      const eventIds = new Set<string>();
+      for (const snapshot of snapshots) {
+        for (const quote of snapshot.quotes) {
+          if (quote.sourceId !== snapshot.sourceId) continue;
+          const accepted = eligibleSportQuote(
+            { ...quote, metadata: { ...quote.metadata, isLive: true } },
+            now,
+            config.sports.enabled,
+          );
+          if (!accepted) continue;
+          const normalized = normalizeQuote(accepted, {
+            observedAt: new Date(snapshot.capturedAt),
+          });
+          if (!normalized.isArbitrageEligible) continue;
+          const key = liveQuoteKey(normalized.raw);
+          const template = this.liveTemplate.get(key);
+          if (!template || !knownEvents.has(template.eventId)) continue;
+          normalized.canonicalEventId = template.eventId;
+          normalized.outcomeLabel = template.outcomeLabel;
+          normalized.side = template.side;
+          normalized.declaredOutcomes = [...template.declaredOutcomes];
+          normalized.raw = {
+            ...normalized.raw,
+            side: template.rawSide,
+            metadata: normalized.raw.metadata
+              ? { ...normalized.raw.metadata, role: template.role }
+              : normalized.raw.metadata,
+          };
+          byTicket.set(key, normalized);
+          eventIds.add(template.eventId);
+        }
+      }
+      if (byTicket.size === 0) return;
+
+      const events = this.state.events.filter((event) => eventIds.has(event.id));
+      const trackedIds = new Set<string>(activeStickyIds(this.liveStickySeen, now));
+      const trackedKeys = new Set<string>();
+      for (const pinned of this.pinnedDetails.values()) {
+        if (!pinned.opportunity.isLive) continue;
+        trackedIds.add(pinned.opportunity.id);
+        if (pinned.opportunity.marketKey) trackedKeys.add(pinned.opportunity.marketKey);
+      }
+
+      const engine = runEngine({
+        quotes: [...byTicket.values()],
+        events,
+        reachableSources: new Set(snapshots.map((snapshot) => snapshot.sourceId)),
+        now,
+        fx: this.lastFx,
+        trackedOpportunityIds: trackedIds,
+        trackedMarketKeys: trackedKeys,
+      });
+      const sticky = collectStickyOpportunities(
+        this.liveStickySeen,
+        engine.opportunities,
+        engine.trackedOpportunities,
+        now,
+      );
+      const liveRows = [...engine.opportunities, ...sticky].filter((row) => row.isLive);
+      const seenAt = now.toISOString();
+      for (const row of liveRows) {
+        const first = this.firstSeen.get(row.id) ?? seenAt;
+        this.firstSeen.set(row.id, first);
+        row.detectedAt = first;
+        row.lastSeenAt = seenAt;
+      }
+      this.liveFastRows = liveRows;
+      this.liveFastAt = now.getTime();
+      this.state.opportunities = [
+        ...this.state.opportunities.filter((row) => !row.isLive),
+        ...liveRows,
+      ];
+      if (!this.state.seenAt || Date.parse(seenAt) >= Date.parse(this.state.seenAt)) {
+        this.state.seenAt = seenAt;
+      }
+      for (const pinned of this.pinnedDetails.values()) {
+        if (!pinned.opportunity.isLive) continue;
+        refreshPinnedSnapshot(pinned, liveRows, this.state.events, now);
+      }
+      log.debug('pipeline', 'live fast tick', {
+        quotes: byTicket.size,
+        events: events.length,
+        rows: liveRows.length,
+        ms: Date.now() - now.getTime(),
+      });
+      if (now.getTime() - this.lastLiveFastLogAt >= 10_000) {
+        this.lastLiveFastLogAt = now.getTime();
+        log.info('pipeline', 'live fast lane', {
+          ms: Date.now() - now.getTime(),
+          quotes: byTicket.size,
+          events: events.length,
+          rows: liveRows.length,
+          template: this.liveTemplate.size,
+        });
+      }
+      this.emit();
+    } catch (error) {
+      log.warn('pipeline', 'live fast tick failed', error);
+    } finally {
+      this.liveInFlight = false;
+    }
   }
 
   sourceHealth(): SourceHealth[] {
@@ -440,7 +677,13 @@ export class Pipeline {
       log.debug('pipeline', 'run already in progress, skipping');
       return null;
     }
+    if (this.runTimer) {
+      clearTimeout(this.runTimer);
+      this.runTimer = null;
+    }
     this.inFlight = true;
+    this.lastRunStartedAt = Date.now();
+    this.runRequested = false;
     this.state.running = true;
     this.emit();
 
@@ -554,6 +797,24 @@ export class Pipeline {
         }
         quotes[i] = current;
       }
+      /*
+       * Build the price-independent live mapping while the full matcher is
+       * authoritative. The fast lane reuses these ids/orientations instead of
+       * calling matchEvents on a live-only subset, which would produce
+       * different evt-* ids for the same fixture.
+       */
+      this.liveTemplate.clear();
+      for (const quote of quotes) {
+        if (quote.raw.metadata?.isLive !== true || !quote.canonicalEventId) continue;
+        this.liveTemplate.set(liveQuoteKey(quote.raw), {
+          eventId: quote.canonicalEventId,
+          outcomeLabel: quote.outcomeLabel,
+          side: quote.side,
+          declaredOutcomes: [...quote.declaredOutcomes],
+          rawSide: quote.raw.side,
+          role: typeof quote.raw.metadata?.role === 'string' ? quote.raw.metadata.role : undefined,
+        });
+      }
       metrics.inc('eventsMatched', matching.events.length);
       mark('match');
       await breathe();
@@ -638,6 +899,7 @@ export class Pipeline {
        */
       const usdRub = await getUsdRubRate().catch(() => null);
       const fx = usdRub ? fxMapForBase(config.engine.currency, usdRub) : undefined;
+      this.lastFx = fx;
 
       /*
        * A pin is keyed by the id the client opened, but the market family is
@@ -728,6 +990,19 @@ export class Pipeline {
       const liveById = new Map(historyCandidates);
       const currentRows = [...liveById.values()];
       /*
+       * The fast lane owns live rows between full passes. Use its fresher rows
+       * when refreshing open details so a live pin is not rolled back to the
+       * full-lane snapshot that was already superseded by a pushed tick.
+       */
+      const freshFastRows = this.liveFastRows.filter((row) => liveRowFresh(row, startedAt));
+      const fastIds = new Set(freshFastRows.map((row) => row.id));
+      const pinnedRows = freshFastRows.length > 0
+        ? [
+          ...currentRows.filter((row) => !row.isLive || (!fastIds.has(row.id) && liveRowFresh(row, startedAt))),
+          ...freshFastRows,
+        ]
+        : currentRows;
+      /*
        * A pin registered after a backend restart has only the market family the
        * client still had open. Once this cycle rebuilt that family (including a
        * negative tracked row), promote it to a normal live snapshot.
@@ -739,7 +1014,7 @@ export class Pipeline {
             marketKey: pending.marketKey,
             legSignature: pending.legSignature,
           },
-          currentRows,
+          pinnedRows,
         );
         if (!current) continue;
         const event = matching.events.find(
@@ -756,7 +1031,7 @@ export class Pipeline {
         this.pendingPins.delete(id);
       }
       for (const pinned of this.pinnedDetails.values()) {
-        refreshPinnedSnapshot(pinned, currentRows, matching.events, startedAt);
+        refreshPinnedSnapshot(pinned, pinnedRows, matching.events, startedAt);
       }
 
       metrics.inc('marketsCompared', engine.marketsCompared);
@@ -850,7 +1125,18 @@ export class Pipeline {
        */
       const seenAt = new Date().toISOString();
       const firstSeen = new Map<string, string>();
-      for (const opportunity of feedOpportunities) {
+      const freshFastLive = this.liveFastRows.filter((row) => liveRowFresh(row, startedAt));
+      const stateFastIds = new Set(freshFastLive.map((row) => row.id));
+      const stateRows = freshFastLive.length > 0
+        ? [
+          ...feedOpportunities.filter((row) => !row.isLive),
+          ...feedOpportunities.filter((row) => row.isLive
+            && !stateFastIds.has(row.id)
+            && liveRowFresh(row, startedAt)),
+          ...freshFastLive,
+        ]
+        : feedOpportunities;
+      for (const opportunity of stateRows) {
         const first = this.firstSeen.get(opportunity.id) ?? seenAt;
         firstSeen.set(opportunity.id, first);
         opportunity.detectedAt = first;
@@ -858,7 +1144,10 @@ export class Pipeline {
       }
       this.firstSeen = firstSeen;
 
-      this.state.opportunities = feedOpportunities;
+      this.state.opportunities = stateRows;
+      if (!this.state.seenAt || Date.parse(seenAt) >= Date.parse(this.state.seenAt)) {
+        this.state.seenAt = seenAt;
+      }
       this.state.lastRun = stats;
       if (hubBatches !== undefined) this.lastHubBatches = hubBatches;
       metrics.inc('runs');
@@ -885,6 +1174,10 @@ export class Pipeline {
       this.inFlight = false;
       this.state.running = false;
       this.emit();
+      if (this.runRequested) {
+        this.runRequested = false;
+        this.requestRun();
+      }
     }
   }
 

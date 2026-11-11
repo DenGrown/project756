@@ -6,6 +6,8 @@ import type { SourceId } from '../domain/types.js';
 import { config } from '../config.js';
 import { log } from '../monitoring/logger.js';
 import { SNAPSHOT_SOURCES } from './snapshots.js';
+import type { SourceSnapshot } from './snapshots.js';
+import { parseSnapshotPushMessage } from './snapshotPush.js';
 import { VENUE_PROFILES, venueForSource } from '../session/venues.js';
 
 /**
@@ -63,7 +65,7 @@ const ROLES: readonly WorkerRole[] = ['prematch', 'live'];
  * forced faster here because the fetch, not the pause, is the bottleneck.
  */
 const LOW_LATENCY_POLL_MS: Partial<Record<SourceId, Partial<Record<WorkerRole, number>>>> = {
-  '1win': { prematch: 5_000, live: 500 },
+  '1win': { prematch: 5_000, live: 250 },
   '500casino': { prematch: 5_000, live: 500 },
   bcgame: { prematch: 5_000, live: 500 },
   betboom: { prematch: 5_000, live: 500 },
@@ -72,12 +74,12 @@ const LOW_LATENCY_POLL_MS: Partial<Record<SourceId, Partial<Record<WorkerRole, n
   fonbet: { prematch: 5_000, live: 500 },
   kalshi: { prematch: 5_000 },
   melbet: { live: 1_000 },
-  olimpbet: { prematch: 5_000, live: 500 },
+  olimpbet: { prematch: 5_000, live: 1_000 },
   pari: { prematch: 5_000 },
   polymarket: { prematch: 5_000, live: 500 },
   riobet: { prematch: 5_000, live: 500 },
   roobet: { prematch: 5_000 },
-  stake: { live: 5_000 },
+  stake: { live: 1_000 },
   winline: { live: 1_000 },
   zenit: { prematch: 5_000, live: 1_000 },
 };
@@ -218,6 +220,12 @@ export class CollectorSupervisor {
   private readonly records = new Map<string, WorkerRecord>();
   private readonly active: boolean;
   private shutdown = false;
+  private snapshotListener: ((snapshot: SourceSnapshot, role: WorkerRole) => void) | null = null;
+
+  /** Register the hub-side sink for immediate worker -> supervisor snapshots. */
+  onSnapshot(listener: (snapshot: SourceSnapshot, role: WorkerRole) => void): void {
+    this.snapshotListener = listener;
+  }
 
   constructor(
     sources: readonly SourceId[] = supervisedSources(),
@@ -370,7 +378,7 @@ export class CollectorSupervisor {
             ...lowLatencyEnv(record.sourceId, record.role),
             ...lowLatencyExtraEnv(record.sourceId, record.role),
           },
-          stdio: ['ignore', 'inherit', 'inherit'],
+          stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
           windowsHide: true,
         },
       );
@@ -383,6 +391,21 @@ export class CollectorSupervisor {
       record.lastError = null;
       record.nextRestartAt = null;
       record.manualRestart = false;
+
+      child.on('message', (message) => {
+        const parsed = parseSnapshotPushMessage(message);
+        if (!parsed) return;
+        if (parsed.role !== record.role || parsed.sourceId !== record.sourceId) return;
+        try {
+          this.snapshotListener?.(parsed.snapshot, record.role);
+        } catch (error) {
+          log.warn('supervisor', 'collector snapshot listener failed', {
+            sourceId: record.sourceId,
+            role: record.role,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      });
 
       child.once('close', (code, signal) => this.onExit(record, code, signal));
       child.once('error', (error) => {

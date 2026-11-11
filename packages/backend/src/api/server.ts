@@ -15,6 +15,7 @@ import { log, metrics } from '../monitoring/logger.js';
 import { getDb, pruneHistory, pruneArbitrageHistory } from '../db/index.js';
 import { requestCollectorRefresh, SNAPSHOT_SOURCES, snapshotStatus, liveSnapshotStatus } from '../collectors/snapshots.js';
 import type { CollectorSupervisor } from '../collectors/supervisor.js';
+import { diffRows, fingerprintOpportunity, type RowFingerprintState } from './streamDelta.js';
 import type { MatchReviewDecision } from '../matching/eventMatcher.js';
 import { getUsdRubRate } from '../rates/usdRub.js';
 import { esportsOnly } from '../normalization/sports.js';
@@ -960,55 +961,104 @@ export async function buildServer(
       'x-accel-buffering': 'no',
     });
 
-    const send = (event: string, data: unknown) => {
-      reply.raw.write(`event: ${event}\n`);
-      reply.raw.write(`data: ${JSON.stringify(data)}\n\n`);
-    };
-
     const visibleSources = (): ReturnType<Pipeline['sourceHealth']> =>
       isAdmin(getAuthContext(request)) ? pipeline.sourceHealth() : [];
-    const currentOpportunities = (): ArbitrageOpportunity[] => {
-      const rows = pipeline.snapshot().opportunities;
+    const currentOpportunities = (state: ReturnType<Pipeline['snapshot']>): ArbitrageOpportunity[] => {
+      const rows = state.opportunities;
       return bankrollUsd === undefined
         ? rows
         : rows.map((opportunity) => repriceOpportunity(opportunity, bankrollUsd));
     };
-    send('snapshot', {
-      opportunities: currentOpportunities(),
-      sources: visibleSources(),
-      lastRun: pipeline.snapshot().lastRun,
-    });
 
-    /*
-     * `pipeline.emit()` fires both when a run STARTS and when it finishes, so a
-     * naive subscription would clear the client's "streaming" indicator on
-     * every cycle start. We suppress any frame whose payload is byte-identical
-     * to the previous one and only announce real changes.
-     */
-    let lastPayload = '';
+    let seq = 0;
+    let baseSeq = 0;
+    let needsSnapshot = true;
+    let rows = new Map<string, RowFingerprintState>();
+    let lastSeenAt = '';
+    let lastSources = '';
+    let lastRun = '';
 
-    const push = (event: string) => {
-      /*
-       * A client that stops reading (a sleeping laptop, a backgrounded tab)
-       * makes Node buffer every frame in the socket. The backend died overnight
-       * with a full V8 heap, so a stalled stream is not allowed to accumulate
-       * without bound: past the limit the frame is dropped - the client gets a
-       * fresh snapshot on the next cycle anyway.
-       */
-      if (reply.raw.writableLength > SSE_MAX_BUFFERED_BYTES) return;
-      const payload = JSON.stringify({
-        opportunities: currentOpportunities(),
-        sources: visibleSources(),
-        lastRun: pipeline.snapshot().lastRun,
-      });
-      if (event === 'update' && payload === lastPayload) return;
-      lastPayload = payload;
-      send(event, JSON.parse(payload));
+    const writeFrame = (event: 'snapshot' | 'delta', data: unknown): void => {
+      reply.raw.write(`event: ${event}\n`);
+      reply.raw.write(`data: ${JSON.stringify(data)}\n\n`);
     };
 
-    push('snapshot');
+    const push = (state: ReturnType<Pipeline['snapshot']>): void => {
+      /*
+       * A client that stops reading (sleeping laptop, backgrounded tab) makes
+       * Node buffer every frame. Once the buffer is over the limit a delta can
+       * no longer be trusted: force a full snapshot on the next successful push
+       * instead of silently desynchronizing the client.
+       */
+      if (reply.raw.writableLength > SSE_MAX_BUFFERED_BYTES) {
+        needsSnapshot = true;
+        return;
+      }
 
-    const unsubscribe = pipeline.onUpdate(() => push('update'));
+      const current = currentOpportunities(state);
+      const sources = visibleSources();
+      const seenAt = state.seenAt ?? state.lastRun?.finishedAt ?? new Date().toISOString();
+      const sourcesJson = JSON.stringify(sources);
+      const runJson = JSON.stringify(state.lastRun);
+
+      if (needsSnapshot) {
+        rows = new Map(current.map((row) => [row.id, {
+          fingerprint: fingerprintOpportunity(row),
+          row,
+        }]));
+        seq += 1;
+        baseSeq = seq;
+        lastSeenAt = seenAt;
+        lastSources = sourcesJson;
+        lastRun = runJson;
+        needsSnapshot = false;
+        writeFrame('snapshot', {
+          protocol: 1,
+          type: 'snapshot',
+          seq,
+          seenAt,
+          opportunities: current,
+          sources,
+          lastRun: state.lastRun,
+        });
+        return;
+      }
+
+      const diff = diffRows(rows, current);
+      const sourcesChanged = sourcesJson !== lastSources;
+      const runChanged = runJson !== lastRun;
+      if (
+        diff.upserts.length === 0
+        && diff.removes.length === 0
+        && !sourcesChanged
+        && !runChanged
+        && seenAt === lastSeenAt
+      ) {
+        return;
+      }
+
+      const previousSeq = seq;
+      seq += 1;
+      rows = diff.next;
+      lastSeenAt = seenAt;
+      lastSources = sourcesJson;
+      lastRun = runJson;
+      writeFrame('delta', {
+        protocol: 1,
+        type: 'delta',
+        seq,
+        baseSeq: previousSeq,
+        seenAt,
+        upserts: diff.upserts,
+        removes: diff.removes,
+        sources,
+        lastRun: state.lastRun,
+      });
+    };
+
+    // Exactly one full snapshot per connection, then incremental deltas.
+    push(pipeline.snapshot());
+    const unsubscribe = pipeline.onUpdate(push);
 
     // Comment frames keep intermediaries from closing an idle connection.
     const heartbeat = setInterval(() => reply.raw.write(': ping\n\n'), 20_000);

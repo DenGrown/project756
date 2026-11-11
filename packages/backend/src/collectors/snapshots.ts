@@ -28,6 +28,58 @@ export interface SnapshotStatusEntry {
   fresh: boolean;
 }
 
+export type SnapshotKind = 'prematch' | 'live';
+
+interface PushedSnapshot {
+  snapshot: SourceSnapshot;
+  receivedAt: string;
+}
+
+/*
+ * Local worker -> hub fast path. The workers still write SQLite (durable
+ * fallback), but the supervisor also receives the same snapshot over Node IPC
+ * immediately. This avoids waiting for the hub's periodic SQLite read and for a
+ * busy-lock retry inside the worker.
+ */
+const pushedSnapshots: Record<SnapshotKind, Map<SourceId, PushedSnapshot>> = {
+  prematch: new Map(),
+  live: new Map(),
+};
+
+/** Accept a snapshot received over IPC. Invalid/out-of-order pushes are ignored. */
+export function acceptPushedSnapshot(
+  kind: SnapshotKind,
+  snapshot: SourceSnapshot,
+  nowMs = Date.now(),
+): 'accepted' | 'duplicate' | 'outdated' {
+  const capturedTime = Date.parse(snapshot.capturedAt);
+  if (!Number.isFinite(capturedTime) || capturedTime > nowMs + 30_000) {
+    return 'outdated';
+  }
+  if (snapshot.quotes.some((quote) => quote.sourceId !== snapshot.sourceId)) {
+    return 'outdated';
+  }
+  const cache = pushedSnapshots[kind];
+  const current = cache.get(snapshot.sourceId);
+  if (current?.snapshot.batchId === snapshot.batchId) return 'duplicate';
+  if (current && Date.parse(current.snapshot.capturedAt) >= capturedTime) return 'outdated';
+  cache.set(snapshot.sourceId, {
+    snapshot,
+    receivedAt: new Date(nowMs).toISOString(),
+  });
+  return 'accepted';
+}
+
+/** Testing/operator cleanup. */
+export function clearPushedSnapshots(kind?: SnapshotKind): void {
+  if (kind) {
+    pushedSnapshots[kind].clear();
+    return;
+  }
+  pushedSnapshots.prematch.clear();
+  pushedSnapshots.live.clear();
+}
+
 /*
  * Prematch and live snapshots share one row shape and one lifecycle, so the
  * SQL lives here exactly once and every exported function only selects a table
@@ -150,22 +202,83 @@ function withBusyRetry<T>(write: () => T, attempts = 4): T {
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
+/** Overlay a newer snapshot received over IPC on top of the durable SQLite row. */
+function mergePushedSnapshots(
+  kind: SnapshotKind,
+  rows: SourceSnapshot[],
+  now: Date,
+  maxAgeMs: number,
+): SourceSnapshot[] {
+  const bySource = new Map(rows.map((row) => [row.sourceId, row]));
+  for (const [sourceId, entry] of pushedSnapshots[kind]) {
+    const age = now.getTime() - Date.parse(entry.snapshot.capturedAt);
+    if (!Number.isFinite(age) || age < 0 || age > maxAgeMs) continue;
+    const current = bySource.get(sourceId);
+    if (current && Date.parse(current.capturedAt) >= Date.parse(entry.snapshot.capturedAt)) continue;
+    bySource.set(sourceId, entry.snapshot);
+  }
+  return [...bySource.values()];
+}
+
+function mergePushedStatus(
+  kind: SnapshotKind,
+  rows: SnapshotStatusEntry[],
+  now: Date,
+  maxAgeMs: number,
+): SnapshotStatusEntry[] {
+  const bySource = new Map(rows.map((row) => [row.sourceId, row]));
+  for (const [sourceId, entry] of pushedSnapshots[kind]) {
+    const age = now.getTime() - Date.parse(entry.snapshot.capturedAt);
+    if (!Number.isFinite(age) || age < 0 || age > maxAgeMs) continue;
+    const current = bySource.get(sourceId);
+    if (current && Date.parse(current.capturedAt) >= Date.parse(entry.snapshot.capturedAt)) continue;
+    bySource.set(sourceId, {
+      sourceId,
+      capturedAt: entry.snapshot.capturedAt,
+      receivedAt: entry.receivedAt,
+      count: entry.snapshot.quotes.length,
+      fresh: true,
+    });
+  }
+  return [...bySource.values()];
+}
+
 /** Ignore expired prematch snapshots; never treat persisted history as a current price. */
 export function freshSnapshots(now: Date, db: DatabaseSync = getDb()): SourceSnapshot[] {
-  return freshSnapshotsFrom('collector_snapshots', now, MAX_AGE_MS, db);
+  return mergePushedSnapshots(
+    'prematch',
+    freshSnapshotsFrom('collector_snapshots', now, MAX_AGE_MS, db),
+    now,
+    MAX_AGE_MS,
+  );
 }
 
 /** Live prices expire in seconds, far sooner than prematch ones. */
 export function freshLiveSnapshots(now: Date, db: DatabaseSync = getDb()): SourceSnapshot[] {
-  return freshSnapshotsFrom('live_snapshots', now, LIVE_MAX_AGE_MS, db);
+  return mergePushedSnapshots(
+    'live',
+    freshSnapshotsFrom('live_snapshots', now, LIVE_MAX_AGE_MS, db),
+    now,
+    LIVE_MAX_AGE_MS,
+  );
 }
 
 export function snapshotStatus(now: Date, db: DatabaseSync = getDb()): SnapshotStatusEntry[] {
-  return snapshotStatusFrom('collector_snapshots', now, MAX_AGE_MS, db);
+  return mergePushedStatus(
+    'prematch',
+    snapshotStatusFrom('collector_snapshots', now, MAX_AGE_MS, db),
+    now,
+    MAX_AGE_MS,
+  );
 }
 
 export function liveSnapshotStatus(now: Date, db: DatabaseSync = getDb()): SnapshotStatusEntry[] {
-  return snapshotStatusFrom('live_snapshots', now, LIVE_MAX_AGE_MS, db);
+  return mergePushedStatus(
+    'live',
+    snapshotStatusFrom('live_snapshots', now, LIVE_MAX_AGE_MS, db),
+    now,
+    LIVE_MAX_AGE_MS,
+  );
 }
 
 /** Durable refresh signal: workers check it between scrapes; no network listener. */

@@ -540,7 +540,7 @@ export default function ArbDetail({
             </span>
             <span className="arb-detail-dot">·</span>
             <span className="arb-detail-market">{marketName(opp)}</span>
-            {stale && <span className="tag warn">ДАННЫЕ УСТАРЕЛИ</span>}
+            {stale && <span className="tag warn">ИДЁТ ПЕРЕСЧЁТ</span>}
             {currentNegative && <span className="tag neg">ROI ОТРИЦАТЕЛЬНЫЙ</span>}
           </div>
           <div className="arb-detail-title-row">
@@ -574,8 +574,9 @@ export default function ArbDetail({
 
         {stale ? (
           <div className="arb-depth-warning">
-            Нет свежей строки: показаны {staleLabel}. Это последние известные цены,
-            а не текущий ROI. Деталь продолжит обновляться, если источник вернётся.
+            Идёт пересчёт коэффициентов: нет свежей строки. Показаны {staleLabel}.
+            Это последние известные цены, а не текущий ROI. Деталь продолжит
+            обновляться, если источник вернётся.
           </div>
         ) : currentNegative ? (
           <div className="arb-negative-banner">

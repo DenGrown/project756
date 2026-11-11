@@ -129,6 +129,8 @@ export default function PinnedTable({
   onOpen,
   usdRub = null,
   venueUrl,
+  noFeed = false,
+  stale = false,
   checkedAt = null,
 }: {
   opp: ArbitrageOpportunity;
@@ -136,6 +138,10 @@ export default function PinnedTable({
   usdRub?: number | null;
   /** Fallback venue page when a leg has no direct event link. */
   venueUrl?: (id: string) => string | null;
+  /** The pinned row is absent from the current public feed. */
+  noFeed?: boolean;
+  /** No current engine row: shown prices are the last known snapshot. */
+  stale?: boolean;
   /** Last successful scoped check; keeps the visible clock moving on unchanged quotes. */
   checkedAt?: string | null;
 }) {
@@ -190,6 +196,7 @@ export default function PinnedTable({
     ? (roi ?? opp.netRoiPercent ?? opp.grossRoiPercent)
     : (opp.netRoiPercent ?? opp.grossRoiPercent);
   const positive = shownProfit >= 0;
+  const notCurrent = stale || noFeed;
 
   const editField = (leg: ArbitrageLeg, field: 'calc' | 'amount', raw: string) => {
     const base = frozenRef.current ?? valuesOf(opp);
@@ -229,7 +236,24 @@ export default function PinnedTable({
   };
 
   return (
-    <div className="pv-detail pv-pinned-detail">
+    <div className={`pv-detail pv-pinned-detail ${notCurrent ? 'is-not-current' : ''}`}>
+      {(stale || noFeed) && (
+        <div
+          className={`pv-recalc ${stale ? 'is-waiting' : 'is-out-of-feed'}`}
+          role="status"
+          aria-live="polite"
+        >
+          <span className="pv-recalc-dot" aria-hidden />
+          <span className="pv-recalc-text">
+            <b>{stale ? 'Идёт пересчёт коэффициентов' : 'Вилка не в текущем фиде'}</b>
+            <small>
+              {stale
+                ? 'Показаны последние известные цены — по ним нельзя ставить.'
+                : 'Строка вне положительной ленты; проверьте котировку на площадке.'}
+            </small>
+          </span>
+        </div>
+      )}
       <div className="pv-table-head">
         <span>Исход</span>
         <span>Букмекер</span>
@@ -279,9 +303,18 @@ export default function PinnedTable({
             <span className="pv-plus">+</span>
           </div>
           <div>
-            <div className="pv-live-value"><span className="pv-dot" />{priceOf(leg)}<span className="pv-lock">⌑</span></div>
-            <div className="pv-sub" title={`Проверено: ${formatLocalDateTime(checkedAt ?? leg.observedAt)}; котировка: ${formatLocalDateTime(leg.observedAt)}`}>
-              проверено {formatLocalClock(checkedAt ?? leg.observedAt)}
+            <div className={`pv-live-value ${notCurrent ? 'is-stale' : ''}`}>
+              <span className="pv-dot" />{priceOf(leg)}<span className="pv-lock">⌑</span>
+            </div>
+            <div
+              className="pv-sub"
+              title={stale
+                ? `Последняя успешная проверка: ${formatLocalDateTime(checkedAt ?? leg.observedAt)}; сейчас идёт пересчёт`
+                : `Проверено: ${formatLocalDateTime(checkedAt ?? leg.observedAt)}; котировка: ${formatLocalDateTime(leg.observedAt)}`}
+            >
+              {stale
+                ? `последняя проверка ${formatLocalClock(checkedAt ?? leg.observedAt)}`
+                : `проверено ${formatLocalClock(checkedAt ?? leg.observedAt)}`}
             </div>
           </div>
           <div className="pv-calc-field">

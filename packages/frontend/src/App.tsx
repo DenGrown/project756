@@ -279,11 +279,28 @@ export default function App({ user, onLogout }: AppProps) {
   const [pinned, setPinned] = useState<Map<string, PinnedSnapshot>>(loadPinnedSnapshots);
   /** Last successful scoped check per pin. Transient: not persisted, refreshed by polling. */
   const [pinnedCheckedAt, setPinnedCheckedAt] = useState<Map<string, string>>(() => new Map());
+  /** True when the scoped detail has no current engine row: prices are last known. */
+  const [pinnedStale, setPinnedStale] = useState<Map<string, boolean>>(() => new Map());
 
   useEffect(() => saveIdSet('p756:hidden', hidden), [hidden]);
   useEffect(() => savePinnedSnapshots(pinned), [pinned]);
   useEffect(() => {
     setPinnedCheckedAt((current) => {
+      if (current.size === 0) return current;
+      let changed = false;
+      const next = new Map(current);
+      for (const id of next.keys()) {
+        if (!pinned.has(id)) {
+          next.delete(id);
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [pinned]);
+
+  useEffect(() => {
+    setPinnedStale((current) => {
       if (current.size === 0) return current;
       let changed = false;
       const next = new Map(current);
@@ -360,13 +377,27 @@ export default function App({ user, onLogout }: AppProps) {
         // Never mark a check as successful when the scoped row belongs to a
         // different bookmaker/outcome/side than the pinned tickets.
         if (!samePinnedLegs(saved.opp, detail.opportunity)) return;
-        const checkedAt = new Date().toISOString();
-        setPinnedCheckedAt((current) => {
-          if (current.get(id) === checkedAt) return current;
+        const isStale = detail.stale === true;
+        setPinnedStale((current) => {
+          if ((current.get(id) ?? false) === isStale) return current;
           const next = new Map(current);
-          next.set(id, checkedAt);
+          next.set(id, isStale);
           return next;
         });
+        /*
+         * A stale detail is the last known snapshot, not a successful current
+         * check. Do not advance the "проверено" clock: the UI shows the last
+         * successful check and the recalculation state instead.
+         */
+        if (!isStale) {
+          const checkedAt = new Date().toISOString();
+          setPinnedCheckedAt((current) => {
+            if (current.get(id) === checkedAt) return current;
+            const next = new Map(current);
+            next.set(id, checkedAt);
+            return next;
+          });
+        }
         setPinned((current) => {
           const currentSaved = current.get(id);
           if (!currentSaved) return current;
@@ -1257,6 +1288,7 @@ export default function App({ user, onLogout }: AppProps) {
                             onPin={() => togglePin(shown)}
                             isPinned
                             noFeed={!live}
+                            stale={pinnedStale.get(id) ?? false}
                             checkedAt={pinnedCheckedAt.get(id)}
                           />
                         </div>
@@ -1265,6 +1297,8 @@ export default function App({ user, onLogout }: AppProps) {
                           onOpen={openDetail}
                           usdRub={rate?.rate ?? null}
                           venueUrl={venueUrl}
+                          noFeed={!live}
+                          stale={pinnedStale.get(id) ?? false}
                           checkedAt={pinnedCheckedAt.get(id)}
                         />
                       </div>

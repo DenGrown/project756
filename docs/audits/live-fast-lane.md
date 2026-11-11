@@ -161,9 +161,37 @@ home **2.84** / away **1.37**. The 29-minute-old row no longer exists because
 the Polymarket map leg is currently absent; it was not a reason to suppress
 1win's real map quote.
 
+### Pinned rows outside the feed
+
+A pinned row is intentionally kept after it leaves the positive feed. The old
+UI could leave its prices looking current, and the `проверено` clock kept
+ticking because the scoped detail poll was treated as a successful check even
+when the backend returned `stale: true` (last known snapshot, no current engine
+row).
+
+The frontend now tracks the scoped `stale` flag separately from feed
+membership:
+
+- a stale pin shows **«Идёт пересчёт коэффициентов»** in the card and in the
+  pinned table;
+- the row's ROI, profit and leg prices are muted, and the table states that
+  the shown prices are last known and cannot be used for a bet;
+- a pin that is out of the positive feed but still has a current engine row
+  shows **«Вилка не в текущем фиде»** instead; its prices are muted because it
+  is not a current opportunity, but the scanner is not claiming a
+  recalculation;
+- the `проверено` clock is advanced only on `stale: false`; a stale row keeps
+  its last successful check time, so it cannot look freshly verified;
+- the detail sheet uses the same wording and marks the stale prices.
+
+Verified with a mocked stale pinned snapshot and a normal pinned snapshot in
+Chromium: the stale state rendered both status labels and grayed all leg
+prices; the normal state rendered neither, and both runs had no console or page
+errors.
+
 ## Verification
 
-- `npm test --workspace backend`: **787 passed** (65 files).
+- `npm test --workspace backend`: **791 passed** (65 files).
 - `npm run typecheck --workspace backend`: passed.
 - `npm run build --workspace backend`: passed.
 - `npm run build --workspace frontend`: passed.

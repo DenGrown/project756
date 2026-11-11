@@ -28,6 +28,8 @@ interface Props {
   isPinned?: boolean;
   /** The pinned snapshot is no longer present in the current feed. */
   noFeed?: boolean;
+  /** No current engine row: the shown prices are the last known ones. */
+  stale?: boolean;
   /** Last scoped check of a pinned row, independent of quote freshness. */
   checkedAt?: string | null;
   displayCurrency?: DisplayCurrency;
@@ -224,6 +226,7 @@ export function ArbRow({
   onPin,
   isPinned = false,
   noFeed = false,
+  stale = false,
   checkedAt = null,
   displayCurrency = 'USD',
   usdRub = null,
@@ -263,7 +266,19 @@ export function ArbRow({
    * last time a source happened to change a price. A quiet market still gets a
    * fresh "checked N seconds ago" every cycle, so it does not look abandoned.
    */
-  const checkedAge = ageSeconds(checkedAt ?? getStreamSeenAt() ?? opp.lastSeenAt ?? opp.updatedAt, now);
+  const checkedAge = ageSeconds(
+    checkedAt
+      ?? (stale
+        ? opp.lastSeenAt ?? opp.updatedAt
+        : getStreamSeenAt() ?? opp.lastSeenAt ?? opp.updatedAt),
+    now,
+  );
+  /*
+   * A pinned row can outlive the current feed. In that state its prices are
+   * last-known values, not executable quotes: mute them and state that the
+   * scanner is recalculating instead of letting them look current.
+   */
+  const notCurrent = stale || noFeed;
   const game = gameLabel(opp);
   // `sport` is the broad category ("esports"); the list glyph should show the
   // actual discipline when the payload carries one (CS2, Dota 2, LoL, Valorant).
@@ -272,7 +287,7 @@ export function ArbRow({
 
   return (
     <article
-      className={`arb-card ${layout === 'list' ? 'is-list' : 'is-grid'} ${isLoss ? 'is-loss' : ''}`}
+      className={`arb-card ${layout === 'list' ? 'is-list' : 'is-grid'} ${isLoss ? 'is-loss' : ''} ${notCurrent ? 'is-not-current' : ''}`}
       data-layout={layout}
       data-tour={dataTour}
       onClick={(event) => {
@@ -309,7 +324,7 @@ export function ArbRow({
           <span className={`arb-countdown ${opp.isLive ? 'live' : ''}`}>
             {opp.isLive ? 'LIVE' : `До начала ${formatCountdown(opp, now)}`}
           </span>
-          {noFeed && <span className="arb-no-feed">НЕТ В ФИДЕ</span>}
+          {noFeed && !stale && <span className="arb-no-feed">НЕТ В ФИДЕ</span>}
           {layout === 'list' && onPin && (
             <button
               type="button"
@@ -324,6 +339,16 @@ export function ArbRow({
         </div>
 
         <h3 className="arb-title">{opp.eventTitle}</h3>
+        {stale && (
+          <div
+            className="arb-recalc"
+            role="status"
+            title="Нет текущей строки: показаны последние известные коэффициенты, по ним нельзя ставить"
+          >
+            <span className="arb-recalc-dot" aria-hidden />
+            Идёт пересчёт коэффициентов
+          </div>
+        )}
       </div>
 
       <div className="arb-summary">
@@ -408,12 +433,19 @@ export function ArbRow({
                 >
                   {displayAmount(nativeStake, nativeCurrency)}
                 </button>
-                <div className="arb-price" title={`${price}${fee}`}>
+                <div
+                  className={`arb-price ${notCurrent ? 'is-stale' : ''}`}
+                  title={notCurrent
+                    ? `${price}${fee} · последняя известная цена, не из текущего фида`
+                    : `${price}${fee}`}
+                >
                   {price}
                   {fee && <span className="arb-price-fee">{fee}</span>}
                 </div>
                 <div className="arb-confirm" data-tour={index === 0 ? 'arb-age' : undefined}>
-                  Котировка {ageSeconds(leg.observedAt, now)} с · проверено {checkedAge} с
+                  {notCurrent
+                    ? `последняя проверка ${checkedAge} с назад`
+                    : `Котировка ${ageSeconds(leg.observedAt, now)} с · проверено ${checkedAge} с`}
                 </div>
               </div>
             </Fragment>
@@ -422,8 +454,11 @@ export function ArbRow({
       </div>
 
       <div className="arb-foot">
-        <span title="Последняя успешная проверка этой пары сканером">
-          Проверено {checkedAge} с назад
+        <span title={notCurrent
+          ? 'Последняя успешная проверка; сейчас идёт пересчёт коэффициентов'
+          : 'Последняя успешная проверка этой пары сканером'}
+        >
+          {notCurrent ? `Пересчёт · проверено ${checkedAge} с назад` : `Проверено ${checkedAge} с назад`}
         </span>
         <div className="arb-actions">
           {onFavorite && (
@@ -462,6 +497,7 @@ function sameRow(previous: Props, next: Props): boolean {
     && previous.isFavorite === next.isFavorite
     && previous.isPinned === next.isPinned
     && previous.noFeed === next.noFeed
+    && previous.stale === next.stale
     && previous.checkedAt === next.checkedAt
     && previous.dataTour === next.dataTour
     && previous.venueLabel === next.venueLabel

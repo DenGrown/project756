@@ -189,6 +189,29 @@ Chromium: the stale state rendered both status labels and grayed all leg
 prices; the normal state rendered neither, and both runs had no console or page
 errors.
 
+### Melbet API route
+
+Melbet live went stale while its prematch line kept working. The worker log
+showed repeated `melbet live: read failed: The operation was aborted`; direct
+requests to `melbet.com` took about 20 seconds (or timed out on connect), while
+the live budget is 4 seconds and the whole cycle budget is 7 seconds. The
+configured proxy route also timed out, so every cycle exhausted its budget
+without a snapshot.
+
+The adapter now uses the reachable `melbet.org` cyber-API mirror by default and
+accepts a `MELBET_API_BASE` override. Event links still use the `.ru`
+storefront. After restarting the Melbet worker:
+
+| Melbet measurement | Before | After |
+|---|---:|---:|
+| API host | `.com` unreachable/slow | `.org` |
+| Live left-menu | ~20 s / timeout | **~0.2-0.5 s** |
+| Prematch line | ~41 s | **~1.6 s** |
+| Live snapshot count | 0, stale | **32-34, fresh every ~1 s** |
+
+BCGame was stale in the same admin screenshot but recovered to a fresh
+snapshot independently; no adapter change was needed for it.
+
 ## Verification
 
 - `npm test --workspace backend`: **791 passed** (65 files).

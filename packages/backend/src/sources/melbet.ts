@@ -31,8 +31,10 @@ import { get as httpsGet } from 'node:https';
  * `startTs` is a UTC epoch in seconds in both feeds.
  */
 
-const API = 'https://melbet.com/cyber-api';
-const PAGE = 'https://melbet.com';
+const API =
+  process.env.MELBET_API_BASE?.trim().replace(/\/+$/, '')
+  || 'https://melbet.org/cyber-api';
+const PAGE = new URL(API).origin;
 /**
  * Event links must use the .ru storefront. The .com host is used only for the
  * existing API/transport headers and must not leak into a clickable link.

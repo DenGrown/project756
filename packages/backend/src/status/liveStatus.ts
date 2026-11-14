@@ -1,5 +1,6 @@
 import type { Pipeline } from '../pipeline.js';
 import { config } from '../config.js';
+import { getDb } from '../db/index.js';
 import {
   getLatestStatusUpdate,
   listCanonicalEventRefs,
@@ -14,7 +15,7 @@ import {
   type CanonicalEventRefRecord,
 } from './eventStatus.js';
 import { polymarketStatusServiceStatus } from './polymarketStatusService.js';
-import { isCanonicalStatusFresh } from './polymarketLiveStatus.js';
+import { isCanonicalStatusFresh, CANONICAL_EVENT_VIEW_LIMIT } from './polymarketLiveStatus.js';
 
 export type LiveStatusState = 'live' | 'no_live' | 'degraded' | 'disabled';
 export type LiveProviderState = 'connected' | 'degraded' | 'disabled';
@@ -506,7 +507,7 @@ export function buildLiveStatusForPipeline(
     return buildLiveStatus({
       enabled,
       now,
-      events: listCanonicalEvents(),
+      events: listCanonicalEvents(getDb(), CANONICAL_EVENT_VIEW_LIMIT),
       refs: listCanonicalEventRefs(),
       providers,
       lastStatusUpdate: getLatestStatusUpdate(),

@@ -1,4 +1,5 @@
-import type { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
+import { resolve } from 'node:path';
 import { config } from '../config.js';
 import { getDb } from '../db/index.js';
 import {
@@ -28,6 +29,14 @@ import {
 
 const POLYMARKET_PROVIDER = 'polymarket';
 const DEFAULT_CACHE_MS = 5_000;
+/**
+ * The canonical registry is no longer small (9k+ events on a normal day). The
+ * old hard limit of 5,000 left live running fixtures outside the view, so the
+ * status gate could see only old scheduled rows and declare every live market
+ * stale. Keep a generous bounded read; the row count is cheap compared with the
+ * per-event refs already loaded below.
+ */
+export const CANONICAL_EVENT_VIEW_LIMIT = 50_000;
 
 export interface CanonicalLiveStatusDecision {
   canonicalEventId: string | null;
@@ -133,7 +142,7 @@ export function buildPolymarketLiveStatusView(
 ): PolymarketLiveStatusView {
   const enabled = options.enabled ?? config.eventStatus.enabled;
   const maxAgeMs = options.maxAgeMs ?? config.eventStatus.maxAgeMs;
-  const events = listCanonicalEvents(db);
+  const events = listCanonicalEvents(db, CANONICAL_EVENT_VIEW_LIMIT);
   const refs = listCanonicalEventRefs(db);
   const eventById = new Map(events.map((event) => [event.id, event]));
   const byExternalId = new Map<string, CanonicalEventRecord>();
@@ -378,13 +387,14 @@ function failedView(
  */
 export class PolymarketLiveStatusReader implements PolymarketLiveStatusGate {
   readonly enabled: boolean;
-  private readonly db: DatabaseSync;
+  /** Injected connections are for tests; production opens a fresh read-only handle. */
+  private readonly db: DatabaseSync | null;
   private readonly maxAgeMs: number;
   private readonly cacheMs: number;
   private cache: PolymarketLiveStatusView | null = null;
 
   constructor(options: PolymarketLiveStatusReaderOptions = {}) {
-    this.db = options.db ?? getDb();
+    this.db = options.db ?? null;
     this.enabled = options.enabled ?? config.eventStatus.enabled;
     this.maxAgeMs = Math.max(0, options.maxAgeMs ?? config.eventStatus.maxAgeMs);
     this.cacheMs = Math.max(0, options.cacheMs ?? DEFAULT_CACHE_MS);
@@ -393,13 +403,30 @@ export class PolymarketLiveStatusReader implements PolymarketLiveStatusGate {
   private view(now: Date): PolymarketLiveStatusView {
     const timestamp = now.getTime();
     if (this.cache && timestamp - this.cache.builtAtMs < this.cacheMs) return this.cache;
+    /*
+     * Do not keep a long-lived read handle in the worker. A separate process
+     * writes the canonical registry, and a read transaction left open on the
+     * worker's shared connection can pin the status view to an old WAL snapshot
+     * (the live worker then sees a running match as stale forever). A fresh
+     * read-only handle per cache window always observes the latest commit.
+     */
+    let db = this.db;
+    let owned = false;
     try {
-      this.cache = buildPolymarketLiveStatusView(now, this.db, {
+      if (!db) {
+        db = new DatabaseSync(resolve(config.db.file), { readOnly: true });
+        owned = true;
+      }
+      this.cache = buildPolymarketLiveStatusView(now, db, {
         enabled: this.enabled,
         maxAgeMs: this.maxAgeMs,
       });
     } catch (error) {
       this.cache = failedView(now, this.enabled, this.maxAgeMs, error);
+    } finally {
+      if (owned && db) {
+        try { db.close(); } catch { /* already closed */ }
+      }
     }
     return this.cache;
   }

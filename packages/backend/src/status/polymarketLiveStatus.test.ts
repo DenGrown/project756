@@ -75,6 +75,32 @@ function resolve(gameId: string | null, eventId = 'gamma-event-1', options: {
 }
 
 describe('Polymarket canonical live status resolver', () => {
+  it('finds a live event even when it sorts beyond the old 5,000-row view limit', () => {
+    // Regression: the view used to stop at 5,000 canonical events, so a live
+    // fixture whose scheduled start sorted last was invisible to the gate.
+    for (let index = 0; index < 5_005; index += 1) {
+      seedEvent({
+        gameId: `filler-${index}`,
+        scheduledStartAt: PAST,
+      });
+    }
+    seedEvent({
+      gameId: 'game-late-live',
+      status: 'running',
+      statusSource: 'polymarket-sports-ws',
+      statusUpdatedAt: NOW.toISOString(),
+      scheduledStartAt: '2026-11-05T11:30:00.000Z',
+    });
+
+    const view = buildPolymarketLiveStatusView(NOW, db, {
+      enabled: true,
+      maxAgeMs: MAX_AGE_MS,
+    });
+    expect(view.totalEvents).toBeGreaterThan(5_000);
+    expect(view.freshProviderStatusCount).toBeGreaterThan(0);
+    expect(resolve('game-late-live').live).toBe(true);
+  });
+
   it('rejects a provider-running fixture whose scheduled start is still in the future', () => {
     seedEvent({
       gameId: 'game-future',

@@ -241,7 +241,12 @@ export function syncGammaCatalog(
 export type GammaFetcher = (url: string) => Promise<GammaCatalogEvent[]>;
 
 const defaultFetcher: GammaFetcher = async (url) =>
-  fetchJson<GammaCatalogEvent[]>(url, { source: 'polymarket' });
+  fetchJson<GammaCatalogEvent[]>(url, {
+    source: 'polymarket',
+    // Gamma serves pages above the default limit gzip-only and returns 406
+    // without it. Undici decompresses the body before JSON parsing.
+    headers: { 'accept-encoding': 'gzip, deflate' },
+  });
 
 /** Fetch the open esports catalogue (tag 64) with bounded pagination. */
 export async function fetchGammaEsportsCatalog(

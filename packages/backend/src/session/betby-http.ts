@@ -55,7 +55,9 @@ export const BETBY_ENDPOINTS: Readonly<Partial<Record<VenueKey, BetbyEndpoint>>>
   },
   bcgame: {
     venue: 'bcgame',
-    apiOrigin: 'https://cocoesports.com',
+    // BC.Game moved off cocoesports.com; this is the current BetBy API host
+    // used by the live bc.game/sports page (discovered 21.11.2026).
+    apiOrigin: 'https://api-k-c7818b61-623.sptpub.com',
     brandId: '2103509236163162112',
     lang: 'en',
     pageOrigin: 'https://bc.game',

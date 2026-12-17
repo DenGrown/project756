@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 /**
  * Read-only benchmark for BetBoom prematch idle (3000 -> 500 ms), catalogue
  * cost and the persistent live feed.
@@ -18,7 +18,7 @@ const OLD_IDLE_MS = 3000;
 const NEW_IDLE_MS = 500;
 const WAIT_MS = 15_000;
 const trials = Math.max(1, Number(process.argv[2] ?? 3));
-const profileDir = process.argv[3] ?? 'C:/Users/Den/AppData/Local/Temp/opencode/bench-profiles/betboom-live-en';
+const profileDir = process.argv[3] ?? 'C:/Temp/project756/bench-profiles/betboom-live-en';
 
 interface ReadRun {
   idleMs: number;

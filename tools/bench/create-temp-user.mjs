@@ -1,9 +1,9 @@
-import { randomBytes, randomUUID, scrypt } from 'node:crypto';
+﻿import { randomBytes, randomUUID, scrypt } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
 const DB = process.argv[2] ?? 'packages/backend/data/project756.db';
-const OUT = process.argv[3] ?? 'C:/Users/Den/AppData/Local/Temp/opencode/p756-perfaudit-session.json';
+const OUT = process.argv[3] ?? 'C:/Temp/project756/p756-perfaudit-session.json';
 const N = 16_384;
 const R = 8;
 const P = 1;

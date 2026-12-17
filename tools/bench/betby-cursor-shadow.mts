@@ -1,4 +1,4 @@
-/**
+﻿/**
  * BetBy cursor shadow smoke runner.
  *
  * Starts the shadow from packages/backend against one real BetBy white-label,
@@ -21,7 +21,7 @@ const durationSec = Math.max(10, Number(process.argv[3] ?? 75));
 const compareSec = Math.max(5, Number(process.argv[4] ?? 30));
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const outDir = join(
-  process.env.TEMP ?? 'C:/Users/Den/AppData/Local/Temp',
+  process.env.TEMP ?? 'C:/Temp',
   'opencode',
   'betby-cursor-shadow',
   `${venue}-${stamp}`,

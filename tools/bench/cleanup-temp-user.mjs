@@ -1,7 +1,7 @@
-import { existsSync, readFileSync, unlinkSync } from 'node:fs';
+﻿import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
-const OUT = process.argv[2] ?? 'C:/Users/Den/AppData/Local/Temp/opencode/p756-perfaudit-session.json';
+const OUT = process.argv[2] ?? 'C:/Temp/project756/p756-perfaudit-session.json';
 if (!existsSync(OUT)) {
   console.log('nothing to clean');
   process.exit(0);

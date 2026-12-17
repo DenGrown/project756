@@ -1,9 +1,9 @@
-import { chromium } from 'playwright';
+﻿import { chromium } from 'playwright';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const BASE = process.env.BENCH_BASE ?? 'http://127.0.0.1:4173/';
 const OUT = process.env.BENCH_OUT ?? 'tools/bench/results-preview.json';
-const CREDS = process.env.BENCH_CREDS ?? 'C:/Users/Den/AppData/Local/Temp/opencode/p756-perfaudit-session.json';
+const CREDS = process.env.BENCH_CREDS ?? 'C:/Temp/project756/p756-perfaudit-session.json';
 const ITERATIONS = Number(process.env.BENCH_ITERATIONS ?? 3);
 const credentials = JSON.parse(readFileSync(CREDS, 'utf8'));
 

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Shared helpers for the read-only HTTP method benchmarks in tools/bench.
  *
  * Nothing here touches production state: requests are issued directly to the
@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 export const PROJECT_ROOT = 'C:/Project756';
 export const OUT_DIR =
   process.env.BENCH_OUT_DIR ??
-  join(process.env.TEMP ?? 'C:/Users/Den/AppData/Local/Temp', 'opencode', 'method-tests-http');
+  join(process.env.TEMP ?? 'C:/Temp', 'opencode', 'method-tests-http');
 
 /**
  * Load only the per-source proxy settings from the untracked local env file

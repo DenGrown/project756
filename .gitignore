@@ -8,6 +8,8 @@ data/
 .env.local
 .env.local.cmd
 .secrets.json
+deploy/cloudflared.yml
+.cloudflared/
 logs/
 .DS_Store
 *.log

@@ -1,162 +1,163 @@
 # Project756
 
-Analytical screener for bookmaker and prediction-market odds. It pulls quotes from
-several venues, normalizes them, matches the same fixture across venues, and
-reports combinations where the arithmetic implies a theoretical arbitrage.
+**Аналитический сканер киберспортивных вилок и live-котировок.**
 
-**This is an analytics monitor. It never places a bet or a trade.**
+Project756 собирает коэффициенты с букмекерских площадок и prediction-рынков, приводит их к единой модели, сопоставляет события и рынки и показывает комбинации, где текущие цены дают положительную расчётную доходность.
 
----
+> **Это аналитический монитор, а не букмекер и не торговый бот.**
+> Проект не размещает ставки, не хранит средства и не гарантирует прибыль. Результаты расчёта могут отличаться от фактического исполнения из-за лимитов, глубины стакана, комиссий, задержек и правил расчёта площадок.
 
-## Status of the sources
+![Project756 detail panel](docs/assets/detail-dark.png)
 
-Only two of the requested venues expose an official, publicly reachable odds API.
-The system states this plainly rather than filling the gap with invented data.
+<details>
+<summary>Светлая тема</summary>
 
-| Source | State | Detail |
-|---|---|---|
-| **Polymarket** | **connected** | Official Gamma + CLOB public APIs, verified live. Real contract quotes. |
-| **Kalshi** | **implemented, unreachable here** | Written against the official OpenAPI. Every documented endpoint answers HTTP 403 from this host. Reported as `degraded`. |
-| Pinnacle | disconnected | API exists but is restricted to approved partners; no public signup. |
-| BC.Game | disconnected | No public odds API for third parties. |
-| Riobet | disconnected | No public odds API. |
-| Duel.com | disconnected | No public odds API. |
-| Roobet | disconnected | No public odds API. |
-| VBet | disconnected | No public odds API. |
-| DemoBook A–D | mock | Deterministic demo prices, labelled `isDemo` everywhere. |
+![Project756 detail panel — light](docs/assets/detail-light.png)
 
-Scraping these venues is deliberately not implemented. Bypassing their login,
-bot protection or rate limits would violate their terms and would make any
-result unreliable. `docs/SOURCES.md` records exactly what would be needed to
-connect each one legitimately.
+</details>
 
----
+## Возможности
 
-## Running it
+- **Только киберспорт**: CS2, Dota 2, League of Legends, Valorant и другие дисциплины.
+- **Prematch и live**: отдельные контуры сбора, свежести и публикации.
+- **Реальные источники**: букмекерские API и prediction markets, без демо-строк в публичной ленте.
+- **Сопоставление событий**: команды, турнир, время старта, home/away, рынок и правила расчёта.
+- **Проверка глубины**: проход по ask-стакану, средняя цена исполнения и максимальный исполнимый объём.
+- **Комиссии**: учёт taker fee Polymarket и комиссий букмекеров.
+- **Live-обновления**: SSE для интерфейса, отдельные live-воркеры и freshness-контроль.
+- **Detail-панель**: график спреда, стакан, расчёт выплат, ручные ставки и сценарий 50/50.
+- **Аккаунты и роли**: пользовательская авторизация, сессии, CSRF и локальная админка.
+- **Темы**: светлая и тёмная.
+- **История и диагностика**: снимки источников, история котировок и live-метрики.
 
-Requires Node.js >= 22.5 (uses the built-in `node:sqlite`, so no native build step).
+## Источники
 
-```bash
-npm install
+В проекте есть адаптеры для букмекеров и prediction-рынков. Актуальный список включённых источников задаётся в `start.cmd` и `.env.example`, а состояние каждого источника доступно через API и локальную админку.
 
-# terminal 1 - API on http://127.0.0.1:4000
-npm run dev:backend
+Основные типы источников:
 
-# terminal 2 - UI on http://127.0.0.1:5173
-npm run dev:frontend
+- букмекерские HTTP/JSON API;
+- live WebSocket/Socket.IO-потоки;
+- браузерные сессии для площадок без публичного API;
+- prediction markets: Polymarket (Gamma + CLOB), Kalshi.
+
+Подробности по адаптерам и ограничениям: [`docs/SOURCES.md`](docs/SOURCES.md) и [`docs/COLLECTORS.md`](docs/COLLECTORS.md).
+
+## Быстрый старт
+
+Требования:
+
+- Windows 10/11 (рекомендуется; основной набор скриптов — Windows batch);
+- Node.js **22.5+** (проверено на 24.x);
+- Git;
+- Chromium для Playwright (устанавливается отдельно).
+
+```powershell
+npm ci
+npx playwright install chromium
+copy .env.example .env.local.cmd
+npm run typecheck
+npm test
+npm run build
 ```
 
-Other commands:
+Запуск:
 
-```bash
-npm test          # 75 unit tests
-npm run typecheck # both packages
-npm run migrate   # apply migrations only
+```bat
+start.cmd
+admin.cmd
 ```
 
-A live end-to-end check against the real adapters:
+Адреса по умолчанию:
 
-```bash
-npx tsx src/pipeline/smoke.ts   # from packages/backend
+| Сервис | Адрес |
+|---|---|
+| API | `http://127.0.0.1:4000` |
+| Frontend | `http://127.0.0.1:5173` |
+| Локальная админка | `http://127.0.0.1:4001` |
+
+Админка слушает только loopback. Не публикуйте её через туннель или обратный прокси.
+
+Остановка:
+
+```bat
+stop.cmd
 ```
 
-It runs two forced cycles plus one deliberately rate-limited cycle, and asserts
-the screen is never wrongly emptied, ids stay unique, no stale leg is reported,
-and no contract leg ever carries a decimal odds value.
+Проверка состояния:
 
-Configuration lives in `.env` (see `.env.example`). Without it the defaults work
-and the demo books plus Polymarket are polled.
-
----
-
-## Layout
-
+```bat
+status.cmd
 ```
+
+## Архитектура
+
+```text
 packages/backend/src
-  domain/types.ts        unified OddsQuote / ArbitrageOpportunity model
-  sources/               one adapter per venue + registry + health tracking
-  normalization/         raw -> normalized, alias resolution, market typing
-  matching/              cross-venue event matching with confidence scores
-  engine/                arbitrage maths, freshness rules, opportunity builder
-  storage/               transactional persistence
-  api/                   Fastify routes + SSE stream
-  db/                    schema and migrations
-  pipeline.ts            fetch -> normalize -> match -> engine -> store -> notify
+├── api/             Fastify routes, SSE, detail/history API
+├── auth.ts          пользователи, сессии, CSRF, scrypt
+├── admin/           локальная админка
+├── collectors/      сборщики, live-воркеры, supervisor
+├── sources/         адаптеры площадок
+├── normalization/   нормализация спорта, рынков и исходов
+├── matching/        сопоставление событий и устойчивые ID
+├── engine/          арбитражная математика, freshness, 50/50
+├── status/          live-статус и спортивный календарь
+├── storage/         история и persistence
+├── pipeline.ts      fetch → normalize → match → engine → publish
+└── db/              SQLite-схема и миграции
 
 packages/frontend/src
-  App.tsx                terminal shell, live state via SSE
-  components/            sidebar, top bar, panels, result rows, history
-  index.css              the dense dark terminal style
+├── App.tsx
+├── api.ts
+├── components/      карточки, фильтры, detail, графики, onboarding
+├── detailMath.ts    расчёт исполнения, глубины и сценариев
+└── index.css        темы и дизайн-токены
+
+deploy/               Caddy и пример Cloudflare Tunnel
+docs/                 документация
+tools/                dev/bench-утилиты
 ```
 
----
+## Расчёт
 
-## The two maths paths
+Для двух исходов с десятичными коэффициентами:
 
-The engine keeps decimal-odds markets and binary contracts strictly separate,
-because they are different products.
-
-**Decimal odds** (bookmakers). For mutually exclusive, exhaustive outcomes:
-
-```
-S = Σ(1/K_i)
-ROI = (1/S - 1) × 100%
+```text
+S = Σ (1 / K_i)
+ROI = (1 / S - 1) × 100%
 ```
 
-An opportunity requires full outcome coverage. A 1X2 missing its draw is a
-directional bet, not an arbitrage, so adapters must declare their market's
-outcome set and the engine refuses to report partial coverage.
+Для prediction-контракта цена `p` — стоимость доли с выплатой $1. Комиссия Polymarket:
 
-**Binary contracts** (Polymarket, Kalshi). A contract price is never treated as
-an odds value. Buying YES at `a` and NO at `b` costs `a + b` and returns the
-payout either way, so the test is cash-flow based:
-
-```
-a + b < payout  ->  arbitrage
+```text
+fee = shares × feeRate × p × (1 - p)
 ```
 
-> Note: the brief's worked example (1.786 / 7.200 → S ≈ 0.6998, ROI ≈ 42.9%) has a
-> small arithmetic slip. The exact values are S = 0.698799 and ROI = 43.10%. The
-> tests assert the correct figures; see `engine/math.test.ts`.
+Для вилки с контрактной ногой расчёт идёт по cash-flow: стоимость контракта + комиссия + ставка букмекера против выплаты. При наличии ask-стакана используется **кумулятивный проход по уровням**, а не только верхняя цена.
 
-Both paths also account for venue commission (charged on winnings, not on the
-stake), minimum stake rounding, available liquidity, and quote staleness.
+## Конфигурация и секреты
 
----
+- Все настройки описаны в [`.env.example`](.env.example).
+- Реальные секреты храните в `.env.local.cmd`; файл исключён из Git.
+- База, профили Playwright, логи, cookies и admin-токены не должны попадать в репозиторий.
+- Перед публикацией проверьте `git status --ignored` и убедитесь, что секреты не добавлены.
 
-## API
+## Документация
 
-| Route | Purpose |
-|---|---|
-| `GET /api/health` | app state |
-| `GET /api/sources` | admin-only; every venue, its status and the reason for it |
-| `GET /api/sources/catalog` | authenticated users; enabled venue display names and kinds for filters |
-| `GET /api/events` | normalized events |
-| `GET /api/odds` | current quotes, filterable |
-| `GET /api/arbitrage` | opportunities; `?source=&minRoi=&demo=&sort=` |
-| `GET /api/arbitrage/:id` | one opportunity with its full calculation |
-| `GET /api/history` | quote change history |
-| `GET /api/stats` | counters and last run |
-| `POST /api/run` | disabled by default; set `ALLOW_MANUAL_RUN=true` for local operator diagnostics |
-| `GET /api/stream` | SSE, pushes updates without polling |
+- [`docs/RUN.md`](docs/RUN.md) — запуск и переменные окружения.
+- [`docs/ADMIN.md`](docs/ADMIN.md) — авторизация и локальная админка.
+- [`docs/SOURCES.md`](docs/SOURCES.md) — источники и правила.
+- [`docs/COLLECTORS.md`](docs/COLLECTORS.md) — сборщики и live-контур.
 
-Every response uses a stable `{ ok, data }` envelope; query parameters are
-validated and errors return a proper status code.
+## Безопасность
 
----
+Если вы нашли уязвимость или случайно обнаружили секрет в репозитории, не создавайте публичный issue. Используйте GitHub Security Advisories или свяжитесь с владельцем репозитория.
 
-## Known limitations
+## Дисклеймер
 
-- Kalshi cannot be verified from this network (HTTP 403). The adapter follows
-  the official spec but its parsing is untested against live responses.
-- Polymarket's variable taker fees are not modelled; opportunities on markets
-  with `feesEnabled` are flagged `isPreliminary` and their net ROI is `null`.
-- Event matching is deterministic rule-based, not semantic. Alias tables need
-  manual growth as new venues appear.
-- Liquidity is read from the venue's reported size at the best price only; it is
-  not a full depth walk.
-- SQLite is used so the project runs with no external services. The schema is
-  portable to PostgreSQL if volume grows.
-- Performance is not benchmarked. A typical cycle processes ~240 quotes in
-  ~400 ms, but no load testing has been done, so treat that as a smoke-level
-  observation rather than a throughput figure.
+Проект предназначен для аналитики и исследования рынков. Использование автоматизированного сбора данных может ограничиваться правилами площадок; пользователь обязан соблюдать применимое законодательство, условия площадок, налоговые требования и правила рекламы. Автор не несёт ответственности за действия пользователя и за использование результатов проекта.
+
+## Лицензия
+
+[MIT](LICENSE)

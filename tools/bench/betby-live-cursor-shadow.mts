@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Read-only shadow for the prototype BetBy live cursor.
  *
  * It runs the production-shaped `BetbyLiveCursorReader` (feature flag forced
@@ -33,7 +33,7 @@ const warmupSec = Math.max(
 );
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const outDir = join(
-  process.env.TEMP ?? 'C:/Users/Den/AppData/Local/Temp',
+  process.env.TEMP ?? 'C:/Temp',
   'opencode',
   'betby-live-cursor-shadow',
   `${venue}-${stamp}`,

@@ -1,0 +1,12 @@
+# Copy to cloudflared.yml and replace placeholders locally.
+# Never commit the real tunnel credentials or tunnel ID.
+
+tunnel: <TUNNEL_UUID>
+credentials-file: C:\path\to\<TUNNEL_UUID>.json
+
+ingress:
+  - hostname: <DOMAIN>
+    service: http://127.0.0.1:8080
+  - service: http_status:404
+
+loglevel: info

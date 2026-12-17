@@ -1,7 +1,7 @@
 {
   "name": "project756",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Project756 - bookmaker odds monitoring and arbitrage screener",
   "workspaces": [
     "packages/backend",

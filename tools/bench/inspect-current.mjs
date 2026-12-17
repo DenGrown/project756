@@ -1,8 +1,8 @@
-import { chromium } from 'playwright';
+﻿import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
 
 const BASE = 'http://127.0.0.1:4173/';
-const credentials = JSON.parse(readFileSync('C:/Users/Den/AppData/Local/Temp/opencode/p756-perfaudit-session.json', 'utf8'));
+const credentials = JSON.parse(readFileSync('C:/Temp/project756/p756-perfaudit-session.json', 'utf8'));
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext();
 const login = await context.request.post(`${BASE}api/auth/login`, {

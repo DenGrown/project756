@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 /**
  * Read-only Winline benchmark: current tab/scroll pass vs reading an already
  * hydrated persistent page, plus a MutationObserver probe for live odds.
@@ -32,7 +32,7 @@ const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 const CHALLENGE =
   /(captcha|recaptcha|hcaptcha|подтвердите,\s*что\s*вы\s*не\s*робот|проверка\s*безопасности|security\s*check|access\s*denied|доступ\s*ограничен|challenge)/i;
-const profileDir = resolve(process.argv[2] ?? 'C:/Users/Den/AppData/Local/Temp/opencode/bench-profiles/winline-live-en2');
+const profileDir = resolve(process.argv[2] ?? 'C:/Temp/project756/bench-profiles/winline-live-en2');
 const cycles = Math.max(1, Number(process.argv[3] ?? 2));
 const prematchOnly = process.argv.includes('--prematch-only');
 
